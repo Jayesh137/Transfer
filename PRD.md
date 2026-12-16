@@ -56,12 +56,21 @@ There's one user: you. The two devices are always on the **same network**, but t
 | L5 | **Never starts on its own** at login or startup. | Must |
 | L6 | Saves files to **`Desktop/From iPhone`** and creates the folder if it's missing. | Must |
 | L7 | Keeps original filenames. A duplicate name becomes `name (1).ext`. Nothing is overwritten. | Must |
-| L8 | Accepts any file type and any size, including videos over 1 GB. | Must |
-| L9 | Shows a system notification when files arrive. A batch shows one notification, e.g. "5 files from iPhone". | Must |
-| L10 | Clicking the notification opens the file, or the folder if opening the file isn't possible. | Should |
-| L11 | Window shows: laptop name, receiving status, current network address, a QR code to scan, and the last file received. | Must |
+| L8 | Accepts any file type. The largest size that works reliably is set by the phone test (§10, milestone 0), and the app clearly reports any upload that fails. | Must |
+| L9 | Shows a system notification when files arrive, **only if the window isn't focused**. A batch shows one notification, e.g. "5 files from iPhone". | Must |
+| L10 | Clicking a notification brings the Transfer window to the front. The window has **Open**, **Show in folder** and **drag-out** for each item. | Must |
+| L11 | The window is a **timeline**, laid out like a chat with yourself (see §5.5). | Must |
 | L12 | Rejects any request that doesn't carry the secret pairing code. | Must |
 | L13 | Same codebase on Windows and Mac. | Should |
+| L14 | **Live "incoming…" bubble:** while an upload is in progress, a bubble shows its progress. It becomes the delivered item with a ✓ when finished. | Must |
+| L15 | **Interrupted uploads:** if an upload is cut off, the partial file is discarded and the timeline shows "trip.mov didn't finish. Send again from your iPhone." | Must |
+| L16 | **Text and links:** text and links arrive as timeline items with **Copy** and **Open** buttons. They are never opened automatically. They are also saved as a `.txt` file. | Must |
+| L17 | **Network check:** when the phone can't reach the laptop, the app says why in plain words and offers the fix. Examples: no network, the firewall rule is missing, Windows has the network set to "Public", the port is in use. | Must |
+| L18 | **History:** the timeline is kept between launches (SQLite) and can be searched and filtered by type: photos, videos, documents, text. | Should |
+| L19 | **HEIC previews on Windows:** HEIC thumbnails show without the paid Microsoft codec. The original file is always kept. | Should |
+| L20 | **Optional JPG copy:** a setting to "Also save a JPG copy of HEIC photos". It is off by default. | Should |
+| L21 | **Keyboard shortcut:** a global shortcut shows the Transfer window while the app is open. | Should |
+| L22 | **Live Photos** arrive as the still image. They are labelled as a Live Photo, without pretending the video part came through. | Should |
 
 ### 5.2 iPhone Shortcut ("Transfer")
 
@@ -71,9 +80,12 @@ There's one user: you. The two devices are always on the **same network**, but t
 | P2 | Asks **ThinkPad or MacBook**, then sends. | Must |
 | P3 | Sends multiple selected items in one go. | Must |
 | P4 | Shows "Sent ✓" on success. | Must |
-| P5 | Shows a plain-English error on failure, e.g. "ThinkPad isn't receiving. Open Transfer on it." | Must |
-| P6 | Saves text and URLs as `.txt` files. | Should |
+| P5 | Shows a plain-English error on failure, e.g. "ThinkPad isn't receiving. Open Transfer on it." The laptop puts the error message in the response text, because Shortcuts can't read status codes. | Must |
+| P6 | Sends text and URLs as text items (see L16). | Must |
 | P7 | No app install and no developer account. Built only with Shortcuts. | Must |
+| P8 | **Pairing:** a single QR scan from the laptop window sets up that laptop on the phone. It provides the name, the address and the pairing code. | Must |
+| P9 | **"Send Latest Screenshot"** Shortcut, triggered by Back Tap or a Control Center button. It sends to the last-used laptop. | Should |
+| P10 | **"Send Clipboard"** Shortcut, triggered by Back Tap, Control Center or Siri. | Should |
 
 ### 5.3 Networks
 
@@ -93,6 +105,22 @@ There's one user: you. The two devices are always on the **same network**, but t
 | S1 | One-time setup per laptop: install the app, allow it through the firewall, show the pairing code. | Must |
 | S2 | A clear step-by-step guide for creating the iPhone Shortcut, or a ready-made Shortcut file. | Must |
 | S3 | The guide explains what to do if a network blocks devices from talking to each other (e.g. guest Wi-Fi). | Should |
+| S4 | The installer's firewall rule covers **Private and Public** networks, but only allows connections from the local subnet. Windows often marks networks away from home as Public. | Must |
+
+### 5.5 Look and feel
+
+These are the guiding principles. **Beautiful, elegant and stylish, but clean and seamless.** There is **no gamification**: no streaks, XP, badges, achievements, confetti or stats screens.
+
+| # | Requirement | Priority |
+|---|---|---|
+| U1 | **Chat with yourself.** The main view is a single timeline of what has arrived, newest at the bottom, grouped by day, like Messages "note to self". Files sent together form one stack. | Must |
+| U2 | **Calm, premium visual style.** Translucent native window material (Mica on Windows, vibrancy on macOS). Refined type: Segoe UI Variable on Windows, SF Pro on Mac. Generous spacing, soft depth, one restrained accent colour, and light and dark themes that follow the system. | Must |
+| U3 | **Motion that explains.** Incoming items slide in, the progress ring fills, the ✓ draws itself, and the status dot breathes gently while receiving. Animations take 150–250 ms and use only transform and opacity. They are never in the way. | Must |
+| U4 | **Respect reduce motion.** When the system setting is on, movement becomes simple fades and the dot stops breathing. | Must |
+| U5 | **Rich previews.** Image thumbnails, file-type tiles for documents, and link cards for URLs. | Should |
+| U6 | **Seamless empty and first-run states.** Before pairing, the window shows the QR code and one line of instructions. It shows nothing else. | Must |
+| U7 | **Accessible.** Status is never shown by colour alone (dot plus label). New arrivals are announced to screen readers. The QR code stays dark-on-light in dark mode so it scans. | Must |
+| U8 | **Window:** about 400×640 and resizable within limits. The title bar is custom and blends into the window material. | Must |
 
 ## 6. Out of scope (v1)
 
@@ -108,6 +136,8 @@ There's one user: you. The two devices are always on the **same network**, but t
 - Anything that uploads files to the internet.
 - Running in the background or starting automatically.
 - Accepting files from anyone without the pairing code.
+- Gamification: streaks, XP, badges, achievements, confetti, or stats screens.
+- Opening received files or links automatically.
 
 ## 8. Tech decisions
 
@@ -122,13 +152,21 @@ There's one user: you. The two devices are always on the **same network**, but t
   - The app advertises itself on the local network (mDNS) as `<name>-transfer.local` while receiving.
   - **QR code:** generated in Rust.
 - **Notifications:** `tauri-plugin-notification` (Windows toasts, macOS Notification Center).
+- **History:** SQLite via `rusqlite`, written by the Rust side only.
+- **Window effects:** Tauri's built-in window effects (Mica on Windows, vibrancy on macOS).
+- **Other plugins:**
+  - `tauri-plugin-drag` for drag-out.
+  - `tauri-plugin-clipboard-manager` for Copy.
+  - `tauri-plugin-global-shortcut` for the keyboard shortcut.
+- **HEIC thumbnails on Windows:** `libheif-rs`, or a lighter option. To be decided when L19 is built.
+- **Research behind these choices:** `reports/Transfer features and UX research.md`.
 - **iPhone side:** the Shortcuts app. Its "Get Contents of URL" action uploads the files, "Scan QR Code" handles network fallback, and a small file in iCloud Drive or Files stores the last address that worked.
 
 ## 9. Acceptance tests (with the real phone)
 
 1. Screenshot → ThinkPad arrives in about 1 s, with a notification.
 2. HEIC photo → MacBook arrives still as HEIC, identical size.
-3. 1 GB+ video arrives intact.
+3. A video at the largest size confirmed in milestone 0 arrives intact. Any larger send shows a clear failure on both phone and laptop.
 4. PDF and a `.docx` arrive.
 5. 5 photos selected → all 5 arrive, with one notification.
 6. Same filename sent twice → `name (1).ext`.
@@ -140,6 +178,13 @@ There's one user: you. The two devices are always on the **same network**, but t
 
 ## 10. Milestones
 
+0. **Phone test:**
+   - Build a bare-bones receiver and a test Shortcut.
+   - On the real iPhone, measure uploads of 100 MB, 500 MB, 1 GB and 4 GB, with the screen on and with it locked.
+   - Check that HEIC files arrive untouched.
+   - See what the Shortcut shows when the laptop returns an error.
+   - Check that the "Scan QR Code" action exists.
+   - **The results decide L8.** If large videos fail, add a backup way to send big files: a Safari upload page, or support for receiving from LocalSend.
 1. **Receiver core:** the server, saving files, pairing code. Tested on the ThinkPad with a script standing in for the phone.
 2. **Window:** Start/Stop, status, QR code, notifications.
 3. **iPhone Shortcut:** send, pick laptop, errors, network fallback.

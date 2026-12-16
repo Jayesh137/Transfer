@@ -79,6 +79,62 @@ There are three parts:
 
 **When a hosted backend would become necessary:** only if the scope grows to sending between *different* networks or over cellular, which is a PRD non-goal. Even then a free option exists, e.g. a Cloudflare Worker with R2 free tier as a relay. Laptop → iPhone (deferred) doesn't need one either: the phone pulls from the laptop's existing server.
 
+## 2b. Changes from research (2026-12-16)
+
+These changes come from the research report `reports/Transfer features and UX research.md` and the updated PRD. **Where they conflict with later sections, this section wins.**
+
+**Wire protocol**
+- **Errors in the response body.** Every error response carries a JSON body: `{"error":"<plain-English message>"}`. The Shortcut's "Get Contents of URL" action returns the body but doesn't throw on HTTP status codes, so the Shortcut reads `error` and shows it (P5).
+- **New text endpoint: `POST /text`.**
+  - Body: UTF-8 text. Header: `X-Kind: text|url`.
+  - Stored as a timeline item and also saved as a `.txt` file (L16).
+- **Pairing QR code.**
+  - Contents: `transfer://pair?name=<Name>&slug=<slug>&url=http://<ip>:8765&token=<token>`.
+  - One scan sets up the laptop on the phone (P8).
+  - Because the code contains the token, the QR is hidden behind a "Pair a phone" button and is only shown on demand.
+- **Address-only QR code.** For network fallback, the window shows a separate code that contains only the address (N4).
+
+**Upload progress and failures**
+- Each upload is tracked from the moment its headers arrive.
+- The receiver emits `upload-started {id, name, expectedSize?}`, `upload-progress {id, bytes}` (throttled to about 10 per second), then `upload-finished` or `upload-failed`. These events drive the live bubble (L14) and the "didn't finish" item (L15).
+- `expectedSize` comes from the `Content-Length` header when the client sends one.
+
+**History**
+- `history.rs` uses `rusqlite` to store a `history.db` file in the app config folder.
+- Table `items(id, kind, name, path, size, mime, created_at, batch_id, status, text)`, plus a full-text search index over `name` and `text`.
+- Only Rust writes to it. The UI reads through commands `list_items(cursor, filter)` and `search(q)` (L18).
+
+**Network check**
+- `diagnostics.rs` reports:
+  - whether there is a LAN IP address
+  - whether the port is bound
+  - (Windows) whether the firewall rule exists, via `netsh`
+  - (Windows) the current network profile, Private or Public
+  - whether mDNS registered successfully
+
+  The UI turns these into fix-it messages (L17).
+
+**Firewall**
+- The installer adds a program-scoped rule for `profile=private,public` with `remoteip=localsubnet` (S4).
+
+**Look and feel (PRD §5.5)**
+
+| Area | Detail |
+|---|---|
+| Window | `decorations: false` with a custom draggable title bar, `transparent: true`, about 400×640 with min/max size limits |
+| Background material | Windows: `windowEffects: ["mica"]` (Windows 11). macOS: `["sidebar"]` vibrancy |
+| Tokens | Defined in `src/app.css`: one accent colour, a neutral scale, 4/8 px spacing, 12–16 px radius, two shadow levels, Segoe UI Variable / SF Pro system font stack |
+| Motion | Implemented with `svelte/transition` and `svelte/motion` (spring for the progress ring). Every animation is gated on `prefers-reduced-motion` |
+| Components | Built by hand with no component library, to keep it small and distinctive. Design pass done with the ui-ux-pro-max skill |
+
+**Removed**
+- Single-file Desktop-only behaviour beyond what the PRD needs.
+- Any gamification or stats views.
+
+**Phone test before the real build (Milestone 0)**
+- `spike/receiver.mjs` is a throwaway Node server that accepts the same `POST /upload` contract, logs progress and timing, and writes to `spike/inbox/`.
+- It's used with a test Shortcut to measure what the real phone can do. Its results decide whether a Safari upload page or LocalSend support is needed.
+
 ## 3. Repository layout
 
 ```
