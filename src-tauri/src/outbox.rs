@@ -1,6 +1,8 @@
 //! Laptop -> iPhone: files the user dropped on the Transfer window, offered to the
 //! phone at a secret, short-lived link (`/s/<id>`) that the "Send to iPhone" QR code
-//! opens in Safari. One share at a time; closing the sheet or the timeout ends it.
+//! opens in Safari. One share at a time: a new share replaces the old one, and each
+//! ends after SHARE_TTL. Closing the sheet doesn't end it (a stray click outside the
+//! sheet shouldn't break a code the phone is about to open).
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -51,6 +53,7 @@ impl Outbox {
     pub fn clear(&self) {
         *self.share.lock().unwrap() = None;
     }
+
 
     /// The files of share `id`, if it's the current one and hasn't expired.
     pub fn files(&self, id: &str) -> Option<Vec<SharedFile>> {

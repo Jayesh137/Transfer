@@ -36,9 +36,6 @@
     if (paths?.length) void offer(paths);
   });
 
-  // The link stops working when this sheet closes.
-  $effect(() => () => void api.stopSharing());
-
   $effect(() => {
     if (!share) return;
     const t = setInterval(() => (now = Date.now()), 1000);
@@ -65,7 +62,7 @@
   </div>
 
   {#if share && !expired}
-    <p class="lead">Point your iPhone's <strong>Camera</strong> at this code and tap the link. Keep this open until your iPhone has the files.</p>
+    <p class="lead">Point your iPhone's <strong>Camera</strong> at this code and tap the link. The link works for 15 minutes, even if you close this.</p>
     <div class="qr-frame"><div class="qr">{@html share.qrSvg}</div></div>
     <ul class="files">
       {#each share.files.slice(0, 3) as f (f.name)}

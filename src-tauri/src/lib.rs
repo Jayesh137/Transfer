@@ -279,6 +279,7 @@ fn set_pairing(state: State<AppState>, open: bool) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PhoneShare {
+    id: String,
     url: String,
     qr_svg: String,
     files: Vec<outbox::SharedFile>,
@@ -298,14 +299,9 @@ async fn share_to_phone(state: State<'_, AppState>, paths: Vec<String>) -> Resul
     let (id, files) = state
         .outbox
         .offer(&paths, outbox::SHARE_TTL)
-        .ok_or("Only files can be sent to the iPhone, not folders.")?;
+        .ok_or("Couldn't find those files on this laptop. Choose files (not folders) and try again.")?;
     let url = format!("{address}/s/{id}");
-    Ok(PhoneShare { qr_svg: qr::qr_svg(&url), url, files })
-}
-
-#[tauri::command]
-fn stop_sharing(state: State<AppState>) {
-    state.outbox.clear();
+    Ok(PhoneShare { qr_svg: qr::qr_svg(&url), id, url, files })
 }
 
 #[tauri::command]
@@ -516,7 +512,6 @@ pub fn run() {
             pair_qr,
             set_pairing,
             share_to_phone,
-            stop_sharing,
             link_laptops,
             list_items,
             search,

@@ -42,7 +42,6 @@ export const api = {
   pairQr: () => invoke<string | null>("pair_qr"),
   setPairing: (open: boolean) => invoke<void>("set_pairing", { open }),
   shareToPhone: (paths: string[]) => invoke<PhoneShare>("share_to_phone", { paths }),
-  stopSharing: () => invoke<void>("stop_sharing"),
   pickFiles: async (): Promise<string[]> => {
     const picked = await openDialog({ multiple: true, directory: false, title: "Send to iPhone" });
     return picked == null ? [] : Array.isArray(picked) ? picked : [picked];
@@ -72,4 +71,4 @@ export const api = {
     listen<string>("upload-failed", (e) => cb(e.payload)),
 };
 
-export type PhoneShare = { url: string; qrSvg: string; files: { name: string; size: number }[] };
+export type PhoneShare = { id: string; url: string; qrSvg: string; files: { name: string; size: number }[] };

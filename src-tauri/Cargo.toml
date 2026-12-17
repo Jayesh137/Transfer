@@ -1,6 +1,6 @@
 [package]
 name = "transfer"
-version = "0.1.5"
+version = "0.1.6"
 description = "AirDrop-style iPhone to laptop transfer"
 authors = ["Jayesh137"]
 edition = "2024"
