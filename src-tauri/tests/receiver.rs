@@ -13,6 +13,7 @@ type Events = Arc<Mutex<Vec<ReceiverEvent>>>;
 thread_local! {
     /// Per-test pairing switch (tokio tests run on their own thread).
     static PAIRING: Arc<AtomicBool> = Arc::default();
+    static OUTBOX: Arc<transfer_lib::outbox::Outbox> = Arc::default();
 }
 
 async fn start_in(dir: &Path) -> (ReceiverHandle, Events, String) {
@@ -26,6 +27,7 @@ async fn start_in(dir: &Path) -> (ReceiverHandle, Events, String) {
         version: "1.0.0".into(),
         pairing: PAIRING.with(|p| p.clone()),
         named_url: "http://thinkpad-transfer.local:8765".into(),
+        outbox: OUTBOX.with(|o| o.clone()),
     };
     let handle = receiver::start(cfg, Arc::new(move |e| sink.lock().unwrap().push(e)))
         .await
@@ -366,6 +368,7 @@ async fn port_in_use_is_addr_in_use() {
         version: "1".into(),
         pairing: Arc::default(),
         named_url: String::new(),
+        outbox: Arc::default(),
     };
     let err = receiver::start(cfg, Arc::new(|_| {})).await.err().unwrap();
     assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
@@ -433,4 +436,51 @@ async fn web_page_without_its_address_is_kept_as_html() {
         other => panic!("expected a saved page, got {other:?}"),
     }
     assert_eq!(files_in(d.path()), vec!["article.html".to_string()]);
+}
+
+#[test]
+fn range_parsing() {
+    assert_eq!(receiver::parse_range("bytes=0-1", 10), Some((0, 1)));
+    assert_eq!(receiver::parse_range("bytes=5-", 10), Some((5, 9)));
+    assert_eq!(receiver::parse_range("bytes=-3", 10), Some((7, 9)));
+    assert_eq!(receiver::parse_range("bytes=8-99", 10), Some((8, 9)));
+    assert_eq!(receiver::parse_range("bytes=10-", 10), None);
+    assert_eq!(receiver::parse_range("bytes=0-1,4-5", 10), None);
+    assert_eq!(receiver::parse_range("items=0-1", 10), None);
+}
+
+#[tokio::test]
+async fn shared_files_are_served_only_while_offered() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _events, base) = start_in(d.path()).await;
+    let src = tempfile::tempdir().unwrap();
+    let photo = src.path().join("Café photo.jpg");
+    std::fs::write(&photo, b"0123456789").unwrap();
+    let outbox = OUTBOX.with(|o| o.clone());
+    let (id, _) = outbox.offer(&[photo], transfer_lib::outbox::SHARE_TTL).unwrap();
+
+    // No pairing code needed: the secret id is the credential.
+    let page = client().get(format!("{base}/s/{id}")).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(html.contains("From ThinkPad") && html.contains("Café photo.jpg"), "{html}");
+
+    let full = client().get(format!("{base}/s/{id}/0?download=1")).send().await.unwrap();
+    assert_eq!(full.status(), 200);
+    assert_eq!(full.headers()["content-type"], "image/jpeg");
+    let cd = full.headers()["content-disposition"].to_str().unwrap().to_string();
+    assert!(cd.starts_with("attachment;") && cd.contains("UTF-8''Caf%C3%A9%20photo%2Ejpg"), "{cd}");
+    assert_eq!(full.bytes().await.unwrap().as_ref(), b"0123456789");
+
+    let part = client().get(format!("{base}/s/{id}/0")).header("Range", "bytes=2-5").send().await.unwrap();
+    assert_eq!(part.status(), 206);
+    assert_eq!(part.headers()["content-range"], "bytes 2-5/10");
+    assert_eq!(part.bytes().await.unwrap().as_ref(), b"2345");
+
+    assert_eq!(client().get(format!("{base}/s/{id}/1")).send().await.unwrap().status(), 404);
+    assert_eq!(client().get(format!("{base}/s/wrong")).send().await.unwrap().status(), 404);
+    outbox.clear();
+    let gone = client().get(format!("{base}/s/{id}")).send().await.unwrap();
+    assert_eq!(gone.status(), 404);
+    assert!(gone.text().await.unwrap().contains("This link has ended"));
 }

@@ -20,6 +20,7 @@
     power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
     wifiOff: '<path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.6M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.4-1.6M22 8.8a15 15 0 0 0-11.3-3.7M2 2l20 20"/>',
     arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+    send: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   };
 
   let { name, size = 16, stroke = 1.75 }: { name: keyof typeof PATHS | string; size?: number; stroke?: number } = $props();

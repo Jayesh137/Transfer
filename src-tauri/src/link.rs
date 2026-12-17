@@ -77,6 +77,7 @@ mod tests {
             version: "1".into(),
             pairing,
             named_url: String::new(),
+            outbox: Default::default(),
         };
         let h = crate::receiver::start(cfg, std::sync::Arc::new(|_| {})).await.unwrap();
         let got = fetch_peer_code(Ipv4Addr::LOCALHOST, h.port).await.unwrap();

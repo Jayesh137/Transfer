@@ -6,6 +6,7 @@ pub mod history;
 pub mod link;
 pub mod net;
 pub mod notify;
+pub mod outbox;
 pub mod qr;
 pub mod receiver;
 pub mod storage;
@@ -54,6 +55,7 @@ struct AppState {
     error: Mutex<Option<String>>,
     batcher: Batcher,
     pairing: Arc<std::sync::atomic::AtomicBool>,
+    outbox: Arc<outbox::Outbox>,
 }
 
 impl AppState {
@@ -159,6 +161,7 @@ async fn start_inner(app: &AppHandle) -> Status {
             dir: state.dir.clone(),
             version: app.package_info().version.to_string(),
             pairing: state.pairing.clone(),
+            outbox: state.outbox.clone(),
             named_url: discovery::shared_url(state.config.port),
         };
         let handle = app.clone();
@@ -271,6 +274,38 @@ fn set_pairing(state: State<AppState>, open: bool) {
             flag.store(false, Ordering::SeqCst);
         });
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PhoneShare {
+    url: String,
+    qr_svg: String,
+    files: Vec<outbox::SharedFile>,
+}
+
+/// "Send to iPhone": offers the dropped files at a secret link for 15 minutes and
+/// returns its QR code. Replaces any earlier share.
+#[tauri::command]
+async fn share_to_phone(state: State<'_, AppState>, paths: Vec<String>) -> Result<PhoneShare, String> {
+    if state.receiver.lock().await.is_none() {
+        return Err("Transfer is stopped. Click Stopped at the top to turn it on, then try again.".into());
+    }
+    let address = state
+        .address()
+        .ok_or("This laptop isn't on a network. Join the same Wi-Fi as your iPhone and try again.")?;
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let (id, files) = state
+        .outbox
+        .offer(&paths, outbox::SHARE_TTL)
+        .ok_or("Only files can be sent to the iPhone, not folders.")?;
+    let url = format!("{address}/s/{id}");
+    Ok(PhoneShare { qr_svg: qr::qr_svg(&url), url, files })
+}
+
+#[tauri::command]
+fn stop_sharing(state: State<AppState>) {
+    state.outbox.clear();
 }
 
 #[tauri::command]
@@ -437,6 +472,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         error: Mutex::new(None),
         batcher,
         pairing: Arc::default(),
+        outbox: Arc::default(),
     });
 
     {
@@ -470,6 +506,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_drag::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -478,6 +515,8 @@ pub fn run() {
             get_token,
             pair_qr,
             set_pairing,
+            share_to_phone,
+            stop_sharing,
             link_laptops,
             list_items,
             search,

@@ -11,6 +11,7 @@
     "core:window:allow-toggle-maximize",
     "opener:default",
     "notification:default",
-    "drag:default"
+    "drag:default",
+    "dialog:allow-open"
   ]
 }

@@ -1,4 +1,5 @@
 // Typed wrappers around the Rust commands and events (architecture §4.7, §2b).
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -40,6 +41,12 @@ export const api = {
   getToken: () => invoke<string>("get_token"),
   pairQr: () => invoke<string | null>("pair_qr"),
   setPairing: (open: boolean) => invoke<void>("set_pairing", { open }),
+  shareToPhone: (paths: string[]) => invoke<PhoneShare>("share_to_phone", { paths }),
+  stopSharing: () => invoke<void>("stop_sharing"),
+  pickFiles: async (): Promise<string[]> => {
+    const picked = await openDialog({ multiple: true, directory: false, title: "Send to iPhone" });
+    return picked == null ? [] : Array.isArray(picked) ? picked : [picked];
+  },
   /** Resolves to the other laptop's name; rejects with a plain-English message. */
   linkLaptops: () => invoke<string>("link_laptops"),
   listItems: (before: number | null, filter: Filter, limit = 100) =>
@@ -64,3 +71,5 @@ export const api = {
   onUploadFailed: (cb: (id: string) => void): Promise<UnlistenFn> =>
     listen<string>("upload-failed", (e) => cb(e.payload)),
 };
+
+export type PhoneShare = { url: string; qrSvg: string; files: { name: string; size: number }[] };

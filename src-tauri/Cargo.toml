@@ -1,6 +1,6 @@
 [package]
 name = "transfer"
-version = "0.1.4"
+version = "0.1.5"
 description = "AirDrop-style iPhone to laptop transfer"
 authors = ["Jayesh137"]
 edition = "2024"
@@ -37,6 +37,7 @@ tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-drag = "2.2.0"
 tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-dialog = "2"
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json"] }

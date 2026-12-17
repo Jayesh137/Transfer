@@ -8,10 +8,10 @@ use crate::storage::{SavedFile, sanitize_filename, save_stream};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use futures_util::StreamExt;
@@ -37,6 +37,8 @@ pub struct ReceiverConfig {
     pub pairing: Arc<AtomicBool>,
     /// e.g. "http://thinkpad-transfer.local:8765"
     pub named_url: String,
+    /// Files offered to the iPhone ("Send to iPhone"), served at /s/<id>.
+    pub outbox: Arc<crate::outbox::Outbox>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -117,6 +119,73 @@ async fn pair_json(State(s): State<Arc<Shared>>) -> Response {
     } else {
         error(StatusCode::FORBIDDEN, "Open the QR code sheet on that laptop first.")
     }
+}
+
+/// The page the "Send to iPhone" QR code opens.
+async fn share_page(State(s): State<Arc<Shared>>, UrlPath(id): UrlPath<String>) -> Response {
+    match s.cfg.outbox.files(&id) {
+        Some(files) => Html(crate::outbox::page(&s.cfg.name, &id, &files)).into_response(),
+        None => (StatusCode::NOT_FOUND, Html(crate::outbox::EXPIRED_PAGE)).into_response(),
+    }
+}
+
+/// One shared file. Supports a single byte range, which Safari needs to play video.
+async fn share_file(
+    State(s): State<Arc<Shared>>,
+    UrlPath((id, n)): UrlPath<(String, usize)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let Some(f) = s.cfg.outbox.files(&id).and_then(|f| f.into_iter().nth(n)) else {
+        return (StatusCode::NOT_FOUND, Html(crate::outbox::EXPIRED_PAGE)).into_response();
+    };
+    let Ok(mut file) = tokio::fs::File::open(&f.path).await else {
+        return (StatusCode::NOT_FOUND, "That file is no longer on the laptop.").into_response();
+    };
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(f.size);
+    let range = header(&headers, "range").and_then(|r| parse_range(&r, len));
+    let (status, start, end) = match range {
+        Some((a, b)) => (StatusCode::PARTIAL_CONTENT, a, b),
+        None => (StatusCode::OK, 0, len.saturating_sub(1)),
+    };
+    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let count = if len == 0 { 0 } else { end - start + 1 };
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(file.take(count)));
+    let ascii: String = f.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
+    let encoded = percent_encoding::utf8_percent_encode(&f.name, percent_encoding::NON_ALPHANUMERIC);
+    let disposition = if q.contains_key("download") { "attachment" } else { "inline" };
+    let mut res = Response::builder()
+        .status(status)
+        .header("content-type", crate::outbox::content_type(&f.name))
+        .header("content-length", count)
+        .header("accept-ranges", "bytes")
+        .header("cache-control", "no-store")
+        .header("content-disposition", format!("{disposition}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        res = res.header("content-range", format!("bytes {start}-{end}/{len}"));
+    }
+    res.body(body).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// `bytes=a-b`, `bytes=a-` or `bytes=-n` within a file of `len` bytes -> inclusive (a, b).
+pub fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') || len == 0 {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (start, end) = match (a.trim(), b.trim()) {
+        ("", n) => {
+            let n: u64 = n.parse().ok()?;
+            (len.saturating_sub(n), len - 1)
+        }
+        (a, "") => (a.parse().ok()?, len - 1),
+        (a, b) => (a.parse().ok()?, b.parse::<u64>().ok()?.min(len - 1)),
+    };
+    (start <= end && start < len).then_some((start, end))
 }
 
 /// The page the iPhone camera opens from the pairing QR code.
@@ -391,6 +460,9 @@ pub async fn start(cfg: ReceiverConfig, on_event: OnEvent) -> std::io::Result<Re
         // Added after the token layer: no code needed, but only answer while pairing is open.
         .route("/pair", get(pair_page))
         .route("/pair.json", get(pair_json))
+        // Laptop -> iPhone: the secret share id in the URL is the credential.
+        .route("/s/{id}", get(share_page))
+        .route("/s/{id}/{n}", get(share_file))
 
         .layer(DefaultBodyLimit::disable())
         .with_state(shared);
