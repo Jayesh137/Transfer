@@ -12,7 +12,26 @@ permissions:
   contents: write
 
 jobs:
+  # One draft release per tag; builds upload into it, and it's published only once
+  # every build has passed (updater-manifest), so a half-built release never
+  # becomes "latest" for the in-app updater.
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$REPO" --draft --verify-tag --title "Transfer ${TAG#v}" \
+              --notes "Mac: after the first manual install run xattr -cr /Applications/Transfer.app once. Later updates install from inside the app."
+
   build:
+    needs: draft
+    # Also runs for manual (untagged) runs, where there's no draft to make.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -66,11 +85,15 @@ jobs:
           name: Transfer-${{ runner.os }}
           path: ${{ matrix.out }}
 
-      - name: Attach to release
+      - name: Attach to draft release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ matrix.out }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          files=$(echo "${{ matrix.out }}")
+          gh release upload "$TAG" $files --clobber
 
   # The file the app checks for updates:
   # releases/latest/download/latest.json -> signed Mac and Windows update files.
@@ -100,3 +123,4 @@ jobs:
                "windows-x86_64": {url: $win_url, signature: $win_sig}}}' > latest.json
           cat latest.json
           gh release upload "$TAG" latest.json -R "$REPO" --clobber
+          gh release edit "$TAG" -R "$REPO" --draft=false --latest
