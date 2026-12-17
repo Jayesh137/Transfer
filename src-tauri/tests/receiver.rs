@@ -372,3 +372,65 @@ async fn port_in_use_is_addr_in_use() {
 }
 
 use futures_util::StreamExt;
+
+#[test]
+fn page_link_prefers_og_url_then_canonical() {
+    let x = r#"<!DOCTYPE html><html><head><title>Nico on X</title>
+<meta property="og:url" content="https://x.com/Nicolo_Tognoni/status/2132485026151334164"/>
+<link rel="canonical" href="https://x.com/other"/></head><body></body></html>"#;
+    assert_eq!(receiver::page_link(x).as_deref(), Some("https://x.com/Nicolo_Tognoni/status/2132485026151334164"));
+    let article = r#"<html><head><link href='https://news.example/a?id=1&amp;s=2' rel='canonical'></head>"#;
+    assert_eq!(receiver::page_link(article).as_deref(), Some("https://news.example/a?id=1&s=2"));
+    let none = r#"<html><head><meta property="og:url" content="/relative"></head><body><link rel="canonical" href="https://late"></body>"#;
+    assert_eq!(receiver::page_link(none), None);
+}
+
+#[tokio::test]
+async fn shared_link_that_arrives_as_web_page_becomes_link() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let page = format!(
+        "<!DOCTYPE html><html lang=\"en-gb\"><head><style>{}</style><meta property=\"og:url\" content=\"https://x.com/BookNoteApp/status/2132830542512943392\"/></head><body>{}</body></html>",
+        "x".repeat(100_000),
+        "y".repeat(100_000)
+    );
+    let res = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "2132830542512943392_s=12")
+        .body(page)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 201);
+    match events.lock().unwrap().last().unwrap() {
+        ReceiverEvent::Text { kind, text, file, .. } => {
+            assert_eq!(*kind, TextKind::Url);
+            assert_eq!(text, "https://x.com/BookNoteApp/status/2132830542512943392");
+            assert_eq!(std::fs::read_to_string(&file.path).unwrap(), *text);
+        }
+        other => panic!("expected a link, got {other:?}"),
+    }
+    let names = files_in(d.path());
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].starts_with("Link "), "{names:?}");
+}
+
+#[tokio::test]
+async fn web_page_without_its_address_is_kept_as_html() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "article")
+        .body("<!doctype html><html><head><title>Hi</title></head><body>text</body></html>")
+        .send()
+        .await
+        .unwrap();
+    match events.lock().unwrap().last().unwrap() {
+        ReceiverEvent::Saved { file, .. } => assert_eq!(file.name, "article.html"),
+        other => panic!("expected a saved page, got {other:?}"),
+    }
+    assert_eq!(files_in(d.path()), vec!["article.html".to_string()]);
+}

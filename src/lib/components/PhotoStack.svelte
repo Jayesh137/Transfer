@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { convertFileSrc } from "@tauri-apps/api/core";
   import { api, type Item } from "../api";
   import { isPreviewable, timeLabel } from "../format";
   import { dragOut } from "../drag";
-  import Icon from "./Icon.svelte";
+  import Thumb from "./Thumb.svelte";
 
   let { items, fresh = false }: { items: Item[]; fresh?: boolean } = $props();
 
@@ -32,11 +31,7 @@
         aria-label={`Open ${item.name}`}
         title={item.name}
       >
-        {#if isPreviewable(item)}
-          <img src={convertFileSrc(item.path!)} alt="" loading="lazy" decoding="async" />
-        {:else}
-          <span class="placeholder"><Icon name="image" size={18} /><small>{item.name.split(".").pop()?.toUpperCase()}</small></span>
-        {/if}
+        <Thumb {item} />
         {#if i === shown.length - 1 && extra > 0}
           <span class="more">+{extra}</span>
         {/if}
@@ -74,28 +69,8 @@
     overflow: hidden;
     background: var(--surface-sunk);
   }
-  .cell img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: transform var(--dur) var(--ease-out);
-  }
-  .cell:hover img {
+  .cell:hover :global(img) {
     transform: scale(1.04);
-  }
-  .placeholder {
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 2px;
-    height: 100%;
-    color: var(--text-2);
-  }
-  .placeholder small {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
   }
   .more {
     position: absolute;

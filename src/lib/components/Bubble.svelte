@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { convertFileSrc } from "@tauri-apps/api/core";
   import { api, type Item } from "../api";
   import { domainOf, formatBytes, isPreviewable, kindOf, timeLabel } from "../format";
   import { dragOut } from "../drag";
   import Icon from "./Icon.svelte";
+  import { previewOf } from "../preview.svelte";
 
   let { item, fresh = false }: { item: Item; fresh?: boolean } = $props();
 
   const kind = $derived(kindOf(item));
   const missing = $derived(item.status === "missing");
-  const preview = $derived(isPreviewable(item) ? convertFileSrc(item.path!) : null);
+  const pv = previewOf(() => item);
+  const preview = $derived(pv.src);
   const time = $derived(timeLabel(item.createdAt));
   const icon = $derived(
     ({ image: "image", video: "video", doc: "file", link: "link", text: "text", failed: "alert" } as const)[kind],
@@ -33,7 +34,7 @@
   }
   function onDragStart(e: DragEvent) {
     e.preventDefault();
-    if (item.path && !missing) void dragOut([item.path], preview ? item.path : undefined);
+    if (item.path && !missing) void dragOut([item.path], isPreviewable(item) ? item.path : undefined);
   }
   function onKey(e: KeyboardEvent) {
     if (e.key === "Enter") open();
@@ -96,6 +97,10 @@
     title={item.name}
   >
     <img src={preview} alt={item.name} loading="lazy" decoding="async" onerror={() => (imgFailed = true)} />
+    <span class="caption">{@render meta()}</span>
+  </div>
+{:else if pv.loading}
+  <div class="photo developing" aria-label={`Loading preview of ${item.name}`}>
     <span class="caption">{@render meta()}</span>
   </div>
 {:else}
@@ -260,6 +265,27 @@
     box-shadow: var(--shadow-2);
     line-height: 0;
     transition: transform var(--dur) var(--ease-out);
+  }
+  /* HEIC preview being decoded: a photo-sized frame with a soft sweep. */
+  .photo.developing {
+    width: 248px;
+    height: 186px;
+    cursor: default;
+    background: var(--surface-sunk) linear-gradient(100deg, transparent 30%, var(--accent-a09) 50%, transparent 70%) 0 0 / 200% 100%;
+    animation: develop 1.6s var(--ease-out) infinite;
+  }
+  @keyframes develop {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .photo.developing {
+      animation: none;
+    }
   }
   .photo:hover {
     transform: translateY(-1px);

@@ -204,9 +204,12 @@ async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) ->
     match result {
         Ok(file) => {
             let saved = file.name.clone();
-            match sniff_text(&file).await {
-                Some((kind, text)) => (s.on_event)(ReceiverEvent::Text { id, kind, text, file }),
-                None => (s.on_event)(ReceiverEvent::Saved { id, file }),
+            match sniff_page(file).await {
+                Page::Link { url, file } => (s.on_event)(ReceiverEvent::Text { id, kind: TextKind::Url, text: url, file }),
+                Page::NotPage(file) => match sniff_text(&file).await {
+                    Some((kind, text)) => (s.on_event)(ReceiverEvent::Text { id, kind, text, file }),
+                    None => (s.on_event)(ReceiverEvent::Saved { id, file }),
+                },
             }
             (StatusCode::CREATED, Json(json!({ "saved": saved }))).into_response()
         }
@@ -218,6 +221,124 @@ async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) ->
 }
 
 const MAX_SNIFF_BYTES: u64 = 64 * 1024;
+const MAX_PAGE_BYTES: u64 = 16 * 1024 * 1024;
+
+enum Page {
+    /// A web page that names its own address: replaced by a small "Link …" file.
+    Link { url: String, file: SavedFile },
+    NotPage(SavedFile),
+}
+
+/// Sharing a link through the Shortcut makes iOS download the page and upload its
+/// HTML instead of the link. Recognise that and turn it back into the link the user
+/// shared (the page's og:url or canonical address). A page without one is kept as .html.
+async fn sniff_page(file: SavedFile) -> Page {
+    let ext = file.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    let untyped = matches!(ext.as_deref(), None | Some("txt") | Some("html") | Some("htm"));
+    if !untyped || file.size == 0 || file.size > MAX_PAGE_BYTES {
+        return Page::NotPage(file);
+    }
+    let Ok(bytes) = tokio::fs::read(&file.path).await else { return Page::NotPage(file) };
+    let html = String::from_utf8_lossy(&bytes);
+    if !looks_like_html(&html) {
+        return Page::NotPage(file);
+    }
+    let dir = file.path.parent().map(PathBuf::from).unwrap_or_default();
+    match page_link(&html) {
+        Some(url) => {
+            let name = format!("Link {}.txt", now_ms());
+            let one = futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from(url.clone()))]);
+            match save_stream(&dir, &name, one).await {
+                Ok(link_file) => {
+                    let _ = tokio::fs::remove_file(&file.path).await;
+                    Page::Link { url, file: link_file }
+                }
+                Err(_) => Page::NotPage(file),
+            }
+        }
+        None if ext.as_deref() != Some("html") && ext.as_deref() != Some("htm") => {
+            // Keep it, but as a page that opens in the browser rather than as text.
+            let stem = file.name.rsplit_once('.').map_or(file.name.as_str(), |(s, _)| s);
+            match crate::storage::claim_unique_path(&dir, &format!("{stem}.html")) {
+                Ok(dest) if tokio::fs::rename(&file.path, &dest).await.is_ok() => {
+                    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    Page::NotPage(SavedFile { name, path: dest, ..file })
+                }
+                _ => Page::NotPage(file),
+            }
+        }
+        None => Page::NotPage(file),
+    }
+}
+
+fn looks_like_html(text: &str) -> bool {
+    let head: String = text.trim_start_matches('\u{feff}').trim_start().chars().take(15).collect();
+    let head = head.to_ascii_lowercase();
+    head.starts_with("<!doctype html") || head.starts_with("<html")
+}
+
+/// The address a page gives for itself: `og:url`, else `<link rel="canonical">`.
+pub fn page_link(html: &str) -> Option<String> {
+    let mut canonical = None;
+    for tag in html.split('<').skip(1).map(|t| t.split('>').next().unwrap_or("")) {
+        let lower = tag.to_ascii_lowercase();
+        if lower.starts_with("meta") {
+            let key = attr(tag, "property").or_else(|| attr(tag, "name")).unwrap_or_default();
+            if key.eq_ignore_ascii_case("og:url") {
+                if let Some(url) = attr(tag, "content").filter(|u| is_web_url(u)) {
+                    return Some(url);
+                }
+            }
+        } else if lower.starts_with("link") && canonical.is_none() {
+            let rel = attr(tag, "rel").unwrap_or_default();
+            if rel.split_whitespace().any(|r| r.eq_ignore_ascii_case("canonical")) {
+                canonical = attr(tag, "href").filter(|u| is_web_url(u));
+            }
+        } else if lower.starts_with("/head") || lower.starts_with("body") {
+            break;
+        }
+    }
+    canonical
+}
+
+fn is_web_url(u: &str) -> bool {
+    (u.starts_with("https://") || u.starts_with("http://")) && !u.contains(char::is_whitespace)
+}
+
+/// Value of `name="…"` (or '…') in a tag, HTML entities decoded.
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find(name).map(|i| i + from) {
+        from = i + name.len();
+        let before_ok = i == 0 || lower.as_bytes()[i - 1].is_ascii_whitespace();
+        let rest = lower[from..].trim_start();
+        if !before_ok || !rest.starts_with('=') {
+            continue;
+        }
+        let start = tag.len() - rest.len() + 1;
+        let value = tag[start..].trim_start();
+        let quote = value.chars().next()?;
+        let raw = if quote == '"' || quote == '\'' {
+            value[1..].split(quote).next()?
+        } else {
+            value.split(|c: char| c.is_whitespace() || c == '/').next()?
+        };
+        return Some(decode_entities(raw.trim()));
+    }
+    None
+}
+
+fn decode_entities(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&#x2F;", "/")
+        .replace("&#47;", "/")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
 
 /// The Shortcut sends shared text and links as plain uploads. A small, untyped
 /// (no extension or .txt) UTF-8 upload is shown as a text or link item instead of a file.
