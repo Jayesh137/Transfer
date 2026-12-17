@@ -38,7 +38,7 @@
     <h2 id="pair-title">Pair your iPhone</h2>
     <button class="icon-btn" onclick={onClose} aria-label="Close"><Icon name="x" /></button>
   </div>
-  <p class="lead">In the <strong>Transfer</strong> shortcut on your iPhone, choose <em>Pair</em> and scan this code.</p>
+  <p class="lead">Run the <strong>Transfer</strong> shortcut on your iPhone, choose <em>Pair a laptop</em>, and scan this code.</p>
 
   <div class="qr-frame">
     {#if qr}

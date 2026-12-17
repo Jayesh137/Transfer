@@ -140,7 +140,10 @@ async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) ->
     match result {
         Ok(file) => {
             let saved = file.name.clone();
-            (s.on_event)(ReceiverEvent::Saved { id, file });
+            match sniff_text(&file).await {
+                Some((kind, text)) => (s.on_event)(ReceiverEvent::Text { id, kind, text, file }),
+                None => (s.on_event)(ReceiverEvent::Saved { id, file }),
+            }
             (StatusCode::CREATED, Json(json!({ "saved": saved }))).into_response()
         }
         Err(e) => {
@@ -148,6 +151,26 @@ async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) ->
             save_error(&name, &e)
         }
     }
+}
+
+const MAX_SNIFF_BYTES: u64 = 64 * 1024;
+
+/// The Shortcut sends shared text and links as plain uploads. A small, untyped
+/// (no extension or .txt) UTF-8 upload is shown as a text or link item instead of a file.
+async fn sniff_text(file: &SavedFile) -> Option<(TextKind, String)> {
+    let ext = file.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    if !(ext.is_none() || ext.as_deref() == Some("txt")) || file.size == 0 || file.size > MAX_SNIFF_BYTES {
+        return None;
+    }
+    let bytes = tokio::fs::read(&file.path).await.ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    if text.contains('\0') {
+        return None;
+    }
+    let trimmed = text.trim();
+    let is_url = !trimmed.contains(char::is_whitespace)
+        && (trimmed.starts_with("https://") || trimmed.starts_with("http://"));
+    Some((if is_url { TextKind::Url } else { TextKind::Text }, text))
 }
 
 async fn text(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {

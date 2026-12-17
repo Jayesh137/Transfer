@@ -221,6 +221,49 @@ async fn text_endpoint_saves_txt_and_emits() {
 }
 
 #[tokio::test]
+async fn upload_of_short_plain_text_becomes_text_item() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    for (name, body, want_url) in [
+        (Some("Text"), "Door code 4821", false),
+        (None, "https://apple.com/iphone", true),
+        (Some("note.txt"), "line one\nline two", false),
+    ] {
+        let mut req = client().post(format!("{base}/upload")).header("X-Transfer-Token", TOKEN).body(body);
+        if let Some(n) = name {
+            req = req.header("X-Filename", n);
+        }
+        assert_eq!(req.send().await.unwrap().status(), 201);
+        let ev = events.lock().unwrap();
+        let last = ev.last().unwrap();
+        match last {
+            ReceiverEvent::Text { kind, text, .. } => {
+                assert_eq!(text, body);
+                assert_eq!(*kind == TextKind::Url, want_url, "{body}");
+            }
+            other => panic!("expected Text for {body:?}, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn binary_or_typed_files_stay_files() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    for (name, body) in [("photo.jpg", vec![b'h', b'i']), ("blob", vec![0xff, 0xfe, 0x00, 0x81])] {
+        client()
+            .post(format!("{base}/upload"))
+            .header("X-Transfer-Token", TOKEN)
+            .header("X-Filename", name)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert!(matches!(events.lock().unwrap().last(), Some(ReceiverEvent::Saved { .. })), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn stop_refuses_new_connections() {
     let d = tempfile::tempdir().unwrap();
     let (h, _e, base) = start_in(d.path()).await;

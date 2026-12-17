@@ -221,7 +221,7 @@ fn get_token(state: State<AppState>) -> String {
 fn pair_qr(state: State<AppState>) -> Option<String> {
     let address = state.address()?;
     let c = &state.config;
-    Some(qr::qr_svg(&qr::pairing_url(&c.name, &c.slug, &address, &c.token)))
+    Some(qr::qr_svg(&qr::pairing_json(&c.name, &c.slug, &address, c.port, &c.token)))
 }
 
 #[tauri::command]
