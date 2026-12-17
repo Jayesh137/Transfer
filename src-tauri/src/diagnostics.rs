@@ -60,8 +60,92 @@ pub fn diagnose(inputs: &DiagInputs) -> Diagnosis {
     Diagnosis { ok: problems.is_empty(), problems }
 }
 
+/// Name of the inbound firewall rule the installer creates.
+pub const FIREWALL_RULE: &str = "Transfer";
+
+/// Parses `netsh advfirewall firewall show rule name=...` output.
+pub fn parse_firewall(netsh_output: &str) -> FirewallState {
+    let profiles: Vec<String> = netsh_output
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Profiles:"))
+        .map(|p| p.trim().to_ascii_lowercase())
+        .collect();
+    if profiles.is_empty() {
+        return FirewallState::Missing;
+    }
+    let covers_public = profiles.iter().any(|p| p.contains("public") || p == "any");
+    let covers_private = profiles.iter().any(|p| p.contains("private") || p == "any");
+    match (covers_private, covers_public) {
+        (_, true) => FirewallState::AllProfiles,
+        (true, false) => FirewallState::PrivateOnly,
+        _ => FirewallState::Missing,
+    }
+}
+
+#[cfg(windows)]
+fn run_hidden(program: &str, args: &[&str]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new(program)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Reads the OS facts that `diagnose` needs. Slow-ish on Windows (spawns netsh/powershell).
+pub fn collect(port_bound: bool, mdns_ok: bool) -> DiagInputs {
+    let lan_ip = crate::net::lan_ipv4();
+    #[cfg(windows)]
+    let (firewall, network_public) = {
+        let rule = format!("name={FIREWALL_RULE}");
+        let fw = run_hidden("netsh", &["advfirewall", "firewall", "show", "rule", &rule])
+            .map(|o| parse_firewall(&o))
+            .unwrap_or(FirewallState::Unknown);
+        let public = run_hidden(
+            "powershell",
+            &["-NoProfile", "-Command", "(Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory"],
+        )
+        .map(|o| o.trim().eq_ignore_ascii_case("public"));
+        (fw, public)
+    };
+    #[cfg(not(windows))]
+    let (firewall, network_public) = (FirewallState::Unknown, None);
+    DiagInputs { lan_ip, port_bound, firewall, network_public, mdns_ok }
+}
+
+/// Opens an elevated prompt that adds the firewall rule for this executable
+/// (Private + Public profiles, local subnet only). Windows only.
+pub fn fix_firewall() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let args = format!(
+            "advfirewall firewall add rule name=\"{FIREWALL_RULE}\" dir=in action=allow program=\"{}\" enable=yes profile=private,public remoteip=localsubnet",
+            exe.display()
+        );
+        let script = format!(
+            "Start-Process netsh -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '{}'",
+            args.replace('\'', "''")
+        );
+        run_hidden("powershell", &["-NoProfile", "-Command", &script]).ok_or("couldn't start netsh")?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("Only needed on Windows".into())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parse_firewall_states() {
+        assert_eq!(super::parse_firewall("No rules match the specified criteria."), FirewallState::Missing);
+        assert_eq!(super::parse_firewall("Rule Name: Transfer\nProfiles:   Private\n"), FirewallState::PrivateOnly);
+        assert_eq!(super::parse_firewall("Profiles:   Private,Public\n"), FirewallState::AllProfiles);
+        assert_eq!(super::parse_firewall("Profiles:   Domain\n"), FirewallState::Missing);
+    }
+
     use super::*;
 
     fn good() -> DiagInputs {
