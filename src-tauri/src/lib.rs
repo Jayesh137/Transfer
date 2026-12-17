@@ -49,6 +49,7 @@ struct AppState {
     ip: Mutex<Option<Ipv4Addr>>,
     error: Mutex<Option<String>>,
     batcher: Batcher,
+    pairing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -153,6 +154,12 @@ async fn start_inner(app: &AppHandle) -> Status {
             port: state.config.port,
             dir: state.dir.clone(),
             version: app.package_info().version.to_string(),
+            pairing: state.pairing.clone(),
+            named_url: format!(
+                "http://{}.local:{}",
+                discovery::host_label(&state.config.slug),
+                state.config.port
+            ),
         };
         let handle = app.clone();
         match receiver::start(cfg, Arc::new(move |e| handle_event(&handle, e))).await {
@@ -218,10 +225,24 @@ fn get_token(state: State<AppState>) -> String {
 }
 
 #[tauri::command]
+/// The pairing QR opens the setup page in Safari on the iPhone (scan with the Camera app).
 fn pair_qr(state: State<AppState>) -> Option<String> {
-    let address = state.address()?;
-    let c = &state.config;
-    Some(qr::qr_svg(&qr::pairing_json(&c.name, &c.slug, &address, c.port, &c.token)))
+    Some(qr::qr_svg(&format!("{}/pair", state.address()?)))
+}
+
+/// The setup page shows the pairing code only while the laptop's pairing sheet is open,
+/// and for at most 10 minutes.
+#[tauri::command]
+fn set_pairing(state: State<AppState>, open: bool) {
+    use std::sync::atomic::Ordering;
+    state.pairing.store(open, Ordering::SeqCst);
+    if open {
+        let flag = state.pairing.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(600));
+            flag.store(false, Ordering::SeqCst);
+        });
+    }
 }
 
 #[tauri::command]
@@ -351,6 +372,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ip: Mutex::new(None),
         error: Mutex::new(None),
         batcher,
+        pairing: Arc::default(),
     });
 
     {
@@ -390,6 +412,7 @@ pub fn run() {
             stop_receiving,
             get_token,
             pair_qr,
+            set_pairing,
             list_items,
             search,
             open_path,

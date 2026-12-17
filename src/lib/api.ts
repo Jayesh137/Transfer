@@ -39,6 +39,7 @@ export const api = {
   stopReceiving: () => invoke<Status>("stop_receiving"),
   getToken: () => invoke<string>("get_token"),
   pairQr: () => invoke<string | null>("pair_qr"),
+  setPairing: (open: boolean) => invoke<void>("set_pairing", { open }),
   listItems: (before: number | null, filter: Filter, limit = 100) =>
     invoke<Item[]>("list_items", { before, filter, limit }),
   search: (q: string) => invoke<Item[]>("search", { q }),

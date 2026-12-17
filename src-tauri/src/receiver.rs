@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -31,6 +32,11 @@ pub struct ReceiverConfig {
     pub port: u16,
     pub dir: PathBuf,
     pub version: String,
+    /// True only while the laptop's "Pair your iPhone" sheet is open: then GET /pair
+    /// shows the pairing code to the phone that scanned the QR code.
+    pub pairing: Arc<AtomicBool>,
+    /// e.g. "http://thinkpad-transfer.local:8765"
+    pub named_url: String,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -86,6 +92,56 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
 
+/// Shortcuts may send a raw UTF-8 file name ("Café.jpg") rather than a percent-encoded one.
+fn filename_header(headers: &HeaderMap) -> String {
+    headers
+        .get("x-filename")
+        .map(|v| {
+            let raw = String::from_utf8_lossy(v.as_bytes());
+            percent_encoding::percent_decode_str(&raw).decode_utf8_lossy().into_owned()
+        })
+        .unwrap_or_default()
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+const PAIR_PAGE: &str = include_str!("pair_page.html");
+
+/// The page the iPhone camera opens from the pairing QR code.
+async fn pair_page(State(s): State<Arc<Shared>>, req: Request) -> Response {
+    let body = if s.cfg.pairing.load(Ordering::SeqCst) {
+        let host = req.headers().get("host").and_then(|h| h.to_str().ok()).unwrap_or("");
+        let ip_url = format!("http://{host}");
+        format!(
+            r#"<h1>Set up Transfer</h1>
+<p class="sub">Pairing with <b>{name}</b>. Copy these two things into your Shortcut.</p>
+<div class="card"><p class="label">1 · Address</p>
+<p class="value" id="url" data-named="{named}" data-ip="{ip}">Checking…</p>
+<button onclick="copy('url', this)">Copy address</button>
+<p class="hint" id="url-hint">Paste it into the URL box of <b>Get Contents of URL</b>.</p></div>
+<div class="card"><p class="label">2 · Pairing code</p>
+<p class="value" id="code">{token}</p>
+<button onclick="copy('code', this)">Copy pairing code</button>
+<p class="hint">Paste it as the value of the <b>X-Transfer-Token</b> header. Keep it to yourself.</p></div>"#,
+            name = html_escape(&s.cfg.name),
+            named = html_escape(&s.cfg.named_url),
+            ip = html_escape(&ip_url),
+            token = html_escape(&s.cfg.token),
+        )
+    } else {
+        r#"<div class="closed"><h1>Almost there</h1>
+<p class="sub">On your laptop, open <b>Transfer</b> and click the <b>QR code button</b> at the top, then scan the code again.</p></div>"#
+            .to_string()
+    };
+    (
+        [("content-type", "text/html; charset=utf-8"), ("cache-control", "no-store")],
+        PAIR_PAGE.replace("{{BODY}}", &body),
+    )
+        .into_response()
+}
+
 async fn require_token(State(s): State<Arc<Shared>>, req: Request, next: Next) -> Response {
     if !token_matches(&s.cfg.token, header(req.headers(), "x-transfer-token")) {
         return error(StatusCode::UNAUTHORIZED, "Wrong pairing code. Re-pair this phone.");
@@ -107,9 +163,7 @@ fn save_error(name: &str, e: &std::io::Error) -> Response {
 
 async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) -> Response {
     let id = uuid::Uuid::new_v4().to_string();
-    let raw = header(&headers, "x-filename")
-        .map(|v| percent_encoding::percent_decode_str(v).decode_utf8_lossy().into_owned())
-        .unwrap_or_default();
+    let raw = filename_header(&headers);
     let name = sanitize_filename(&raw, &format!("file-{}", now_ms()));
     let expected = header(&headers, "content-length").and_then(|v| v.parse().ok());
     (s.on_event)(ReceiverEvent::Started { id: id.clone(), name: name.clone(), expected });
@@ -203,6 +257,8 @@ pub async fn start(cfg: ReceiverConfig, on_event: OnEvent) -> std::io::Result<Re
         .route("/upload", post(upload))
         .route("/text", post(text))
         .route_layer(middleware::from_fn_with_state(shared.clone(), require_token))
+        .route("/pair", get(pair_page)) // added after the token layer: no code needed to view it
+
         .layer(DefaultBodyLimit::disable())
         .with_state(shared);
 

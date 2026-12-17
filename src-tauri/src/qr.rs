@@ -16,33 +16,10 @@ pub fn qr_svg(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The pairing payload in the "Pair your iPhone" QR code (PRD P8). JSON, because
-/// iOS Shortcuts turns it into a dictionary with a single "Get Dictionary from Input".
-pub fn pairing_json(name: &str, slug: &str, address: &str, port: u16, token: &str) -> String {
-    serde_json::json!({
-        "app": "transfer",
-        "name": name,
-        "host": format!("http://{}.local:{port}", crate::discovery::host_label(slug)),
-        "url": address,
-        "token": token,
-    })
-    .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn pairing_json_has_all_fields() {
-        let v: serde_json::Value =
-            serde_json::from_str(&pairing_json("Jay's Mac", "jays-mac", "http://10.0.0.2:8765", 8765, "ab12")).unwrap();
-        assert_eq!(v["app"], "transfer");
-        assert_eq!(v["name"], "Jay's Mac");
-        assert_eq!(v["host"], "http://jays-mac-transfer.local:8765");
-        assert_eq!(v["url"], "http://10.0.0.2:8765");
-        assert_eq!(v["token"], "ab12");
-    }
 
     #[test]
     fn qr_svg_is_svg() {

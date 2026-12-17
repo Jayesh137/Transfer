@@ -16,6 +16,12 @@
     api.pairQr().then((svg) => (qr = svg));
   });
 
+  // The phone's setup page only shows the pairing code while this sheet is open.
+  $effect(() => {
+    api.setPairing(true);
+    return () => void api.setPairing(false);
+  });
+
   async function reveal() {
     token = await api.getToken();
     showCode = true;
@@ -38,7 +44,7 @@
     <h2 id="pair-title">Pair your iPhone</h2>
     <button class="icon-btn" onclick={onClose} aria-label="Close"><Icon name="x" /></button>
   </div>
-  <p class="lead">Run the <strong>Transfer</strong> shortcut on your iPhone, choose <em>Pair a laptop</em>, and scan this code.</p>
+  <p class="lead">Point your iPhone's <strong>Camera</strong> at this code and tap the link. Keep this open until you've copied the code.</p>
 
   <div class="qr-frame">
     {#if qr}
@@ -58,7 +64,7 @@
       <code>{token}</code>
       <button class="pill-btn" onclick={copy}><Icon name={copied ? "check" : "copy"} size={13} />{copied ? "Copied" : "Copy"}</button>
     {:else}
-      <button class="linkish" onclick={reveal}>Show pairing code for manual setup</button>
+      <button class="linkish" onclick={reveal}>Show pairing code</button>
     {/if}
   </div>
   <p class="note">The code lets your iPhone send to this laptop. Keep it to yourself.</p>
@@ -99,8 +105,7 @@
     font-size: var(--text-sm);
     color: var(--text-2);
   }
-  .lead strong,
-  .lead em {
+  .lead strong {
     color: var(--text);
     font-style: normal;
     font-weight: 600;

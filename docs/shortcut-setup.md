@@ -1,133 +1,80 @@
 # Setting up Transfer on your iPhone
 
-Transfer on the iPhone is a **Shortcut**, built once in Apple's free Shortcuts app. Setup takes about 10 minutes. You only build it once, and then pair each laptop by scanning a QR code.
+Setup takes about 5 minutes, once. The iPhone side of Transfer is a free Shortcut that you build with 3 actions. You don't type anything long: the laptop gives you an address and a pairing code to copy and paste.
 
-Afterwards, sending works like this: in any app, tap **Share**, then **Transfer**, then choose the laptop. The file appears in the Transfer window on the laptop, and in **Desktop › From iPhone**.
+Keep the laptop next to you with **Transfer** open.
 
----
+## 1. One iPhone setting (30 seconds)
 
-## 0. One-time iPhone settings
+Go to **Settings › Apps › Shortcuts › Advanced** and turn on **Allow Sharing Large Amounts of Data**. Without this, big videos fail.
 
-1. **Settings › Apps › Shortcuts › Advanced:** turn on **Allow Sharing Large Amounts of Data**. Without this, large videos fail.
-2. The first time the Shortcut sends something, iOS asks to **find devices on your local network**. Tap **Allow**.
-   - If you missed the prompt, go to **Settings › Privacy & Security › Local Network** and turn on **Shortcuts**.
+## 2. Get your address and pairing code
 
-## 1. Build the "Transfer" shortcut
+1. On the laptop, click the **QR code button** at the top of the Transfer window.
+2. On the iPhone, open the **Camera** app and point it at the code. Tap the yellow **link** that appears.
+3. Safari opens **Set up Transfer**, with two things to copy. **Leave this page open.** You'll come back to it.
 
-Open **Shortcuts** and tap **+**. Tap the name at the top and call it **Transfer**. Then tap **ⓘ** and turn on **Show in Share Sheet**.
+## 3. Build the Shortcut
 
-In the first block, tap **Images and 18 more** and choose **Any**. Set **If there's no input** to **Continue**.
+Open the **Shortcuts** app and tap **+** (top right).
 
-Add these actions in order. You can find each one with the search bar at the bottom. Text in `code` is typed exactly. **Blue words** are variables: tap the field, then pick the variable from the bar above the keyboard.
+**Name it and put it in the Share menu**
+1. Tap the name at the top, then **Rename**, and type `Transfer`.
+2. Tap the **ⓘ** button at the bottom (on some iPhones it's in the menu under the name). Turn on **Show in Share Sheet**, then tap **Done**.
 
-### A. Load your paired laptops
+**Action 1: Repeat with Each**
+1. Tap **Search Actions** at the bottom, type `repeat with each`, and tap it.
+2. It should read *Repeat with each item in **Shortcut Input***. If it says *Items* instead, tap *Items* and choose **Shortcut Input**.
 
-| # | Action | Settings |
-|---|---|---|
-| 1 | **Get File** | Service: *iCloud Drive*. Turn **Show Document Picker** OFF. File path: `Shortcuts/Transfer/laptops.json`. Turn **Error If Not Found** OFF. |
-| 2 | **Get Dictionary from Input** | Input: **File** |
-| 3 | **Set Variable** | Name: `Laptops`. Value: **Dictionary** |
+**Action 2: Get Contents of URL**, which goes *inside* the repeat
+1. Search `get contents of url` and tap it. If it lands below **End Repeat**, drag it up so it sits between **Repeat** and **End Repeat**.
+2. **URL:** switch to Safari, tap **Copy address**, come back, tap the **URL** box, and **Paste**.
+3. Tap the small **›** arrow on the action to show more options.
+4. **Method:** change *GET* to **POST**.
+5. **Headers:** tap **Add new header**.
+   - In **Key**, type `X-Transfer-Token`.
+   - In **Text**, paste the code: switch to Safari, tap **Copy pairing code**, come back, and paste.
+6. Tap **Add new header** again.
+   - In **Key**, type `X-Filename`.
+   - In **Text**, tap the box, then tap **Repeat Item** in the bar above the keyboard.
+   - Tap the blue **Repeat Item** bubble you just added and choose **Name**. It should now read *Repeat Item Name*.
+7. **Request Body:** change *JSON* to **File**. Tap **File** and choose **Repeat Item**.
 
-### B. Opened directly (from the Home Screen or Back Tap)? Show a menu
+**Action 3: Show Notification**, which goes *after* End Repeat
+1. Search `show notification` and tap it. It should land at the bottom, below **End Repeat**.
+2. Replace *Hello World!* with `Sent to ThinkPad ✓`.
 
-| # | Action | Settings |
-|---|---|---|
-| 4 | **If** | **Shortcut Input** · *does not have any value* |
-| 5 | **Choose from Menu** | Prompt: `Transfer`. Items: `Pair a laptop`, `Send clipboard`, `Send latest screenshot` |
+Tap **Done** (top right). Then on the laptop, close the QR sheet.
 
-Under **Pair a laptop**:
+## 4. Try it
 
-| # | Action | Settings |
-|---|---|---|
-| 6 | **Scan QR or Barcode** | |
-| 7 | **Get Dictionary from Input** | Input: **QR/Barcode** |
-| 8 | **Get Dictionary Value** | Get **Value** for `name` in **Dictionary**. Rename the result to **Laptop name**. |
-| 9 | **Set Dictionary Value** | Set **Laptop name** to **Dictionary** (from step 7) in **Laptops** |
-| 10 | **Save File** | Input: the result of step 9. Turn **Ask Where to Save** OFF. Destination path: `Shortcuts/Transfer/laptops.json`. Turn **Overwrite If File Exists** ON. |
-| 11 | **Show Notification** | `Paired with` **Laptop name** `✓` |
-| 12 | **Stop This Shortcut** | |
+1. Take a screenshot.
+2. Tap the thumbnail, then **Share** (top right), and scroll the app row to find **Transfer**.
+3. The first time, iOS asks to find devices on your **local network**. Tap **Allow**. It may also ask to *connect to* the laptop: tap **Always Allow**.
+4. The screenshot appears in the Transfer window on the laptop, and in **Desktop › From iPhone**.
 
-Under **Send clipboard**:
+The Transfer icon will be far down the Share menu at first. Scroll to the end of the app row, tap **More**, then **Edit**, and drag Transfer near the front.
 
-| # | Action | Settings |
-|---|---|---|
-| 13 | **Get Clipboard** | |
-| 14 | **Set Variable** | Name: `Items`. Value: **Clipboard** |
+## Your Shortcut should look like this
 
-Under **Send latest screenshot**:
+```
+Receive  Images and 18 more  from  Share Sheet
+Repeat with each item in  Shortcut Input
+    Get contents of  http://thinkpad-transfer.local:8765/upload
+        Method: POST
+        Headers:  X-Transfer-Token = (your code)
+                  X-Filename       = Repeat Item › Name
+        Request Body: File = Repeat Item
+End Repeat
+Show notification  Sent to ThinkPad ✓
+```
 
-| # | Action | Settings |
-|---|---|---|
-| 15 | **Get Latest Screenshots** | Get **1** latest screenshot |
-| 16 | **Set Variable** | `Items` = **Latest Screenshots** |
-
-After **End Menu**, the If block continues:
-
-| # | Action | Settings |
-|---|---|---|
-| 17 | **Otherwise** | (part of the If) |
-| 18 | **Set Variable** | `Items` = **Shortcut Input** |
-| 19 | **End If** | |
-
-### C. Pick the laptop
-
-| # | Action | Settings |
-|---|---|---|
-| 20 | **Get Dictionary Value** | Get **All Keys** in **Laptops** |
-| 21 | **Count** | **Items** in **Keys** |
-| 22 | **If** | **Count** · *is* · `0` |
-| 23 | **Show Alert** | `No laptop paired yet. Open Transfer on your laptop, click the QR button, then run this shortcut and choose Pair a laptop.` |
-| 24 | **Stop This Shortcut** | |
-| 25 | **End If** | |
-| 26 | **Choose from List** | Input: **Keys**. Prompt: `Send to`. If only one laptop is paired, it still asks once. You can swap this for **Get Item from List › First Item** if you only have one laptop. |
-| 27 | **Get Dictionary Value** | Get **Value** for **Chosen Item** in **Laptops**. Rename the result to **Laptop**. |
-| 28 | **Get Dictionary Value** | Get **Value** for `host` in **Laptop**. Rename the result to **Address**. |
-| 29 | **Get Dictionary Value** | Get **Value** for `token` in **Laptop**. Rename the result to **Code**. |
-
-### D. Send each item
-
-| # | Action | Settings |
-|---|---|---|
-| 30 | **Repeat with Each** | Input: **Items** |
-| 31 | **Get Name** | of **Repeat Item** |
-| 32 | **URL Encode** | **Name** |
-| 33 | **Get Contents of URL** | URL: **Address** `/upload`. Tap **Show More**. Method: **POST**. Headers: `X-Transfer-Token` = **Code**, `X-Filename` = **URL Encoded Text**. Request Body: **File**, with File set to **Repeat Item**. |
-| 34 | **Get Dictionary from Input** | Input: **Contents of URL** |
-| 35 | **Get Dictionary Value** | **Value** for `error` in **Dictionary** |
-| 36 | **If** | **Dictionary Value** · *has any value* |
-| 37 | **Show Alert** | **Dictionary Value** |
-| 38 | **Stop This Shortcut** | |
-| 39 | **End If** | |
-| 40 | **End Repeat** | |
-| 41 | **Show Notification** | `Sent to` **Chosen Item** `✓` |
-
-Tap **Done**.
-
-## 2. Pair your laptop
-
-1. On the laptop, open **Transfer** and click the **QR button** at the top.
-2. On the iPhone, open the Shortcuts app and tap **Transfer**. Choose **Pair a laptop** and point the camera at the code.
-3. You'll see **Paired with ThinkPad ✓**. Do the same for the MacBook when its app is ready.
-
-## 3. Try it
-
-Share a screenshot, tap **Transfer**, then choose **ThinkPad**. It appears in the Transfer window straight away.
-
-## 4. Optional: one-tap screenshot and clipboard
-
-**Back Tap** runs the shortcut when you double-tap the back of the iPhone.
-
-1. Go to **Settings › Accessibility › Touch › Back Tap › Double Tap** and choose **Transfer**.
-2. Double-tap the back of the phone, then choose **Send latest screenshot** or **Send clipboard**.
-
-**Control Center:** swipe down, press and hold an empty spot, tap **Add a Control**, then search for **Shortcuts** and pick **Transfer**.
-
-## Troubleshooting
+## If something goes wrong
 
 | You see | Do this |
 |---|---|
-| "Could not connect to the server" | 1. Make sure **Transfer is open** on the laptop and says **Receiving**. 2. Make sure both devices are on the **same Wi-Fi**. 3. If the laptop shows a firewall banner, click **Allow**. 4. Still failing? Some networks block `.local` names. In step 28, change `host` to `url` to use the laptop's IP address instead. You'll need to re-pair when the network changes. |
-| "Wrong pairing code. Re-pair this phone." | Pair again (section 2). |
-| "The laptop's disk is full." | Free some space on the laptop. |
-| Large videos stop part-way | Check that **Allow Sharing Large Amounts of Data** is on (section 0), and keep the iPhone unlocked until it finishes. The laptop shows "didn't finish" if a send is cut off. |
-| Nothing happens on guest or hotel Wi-Fi | Those networks often block devices from talking to each other. Use your iPhone's **Personal Hotspot**, and join it from the laptop. |
+| "Could not connect to the server" | 1. Make sure Transfer is open on the laptop and says **Receiving**. 2. Make sure the iPhone and laptop are on the **same Wi-Fi**. 3. Hotel, guest and office Wi-Fi often block this. Turn on the iPhone's **Personal Hotspot** and join it from the laptop. |
+| The Camera shows no link | Make sure the QR sheet is open on the laptop and the screen isn't too dim. |
+| The Safari page says "Almost there" | Click the QR button on the laptop again, then reload the page. |
+| Nothing arrives, but the iPhone says "Sent" | The pairing code is probably wrong. Redo step 2, and paste the code into the **X-Transfer-Token** header again. |
+| Large videos stop part-way | Check the setting in step 1, and keep the iPhone unlocked until it finishes. |

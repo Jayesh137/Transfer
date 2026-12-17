@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Set up Transfer</title>
+<style>
+  :root { --bg:#f4f4f7; --card:#fff; --text:#16161d; --muted:#6b6b78; --line:rgba(0,0,0,.08); --accent:#5b5bd6; --ok:#1f9d55; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141418; --card:#1f1f26; --text:#f2f2f5; --muted:#9a9aa8; --line:rgba(255,255,255,.09); --accent:#8e8cf6; --ok:#3ecf7a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:max(20px, env(safe-area-inset-top)) 16px 40px; background:var(--bg); color:var(--text);
+         font:17px/1.45 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust:100%; }
+  h1 { font-size:28px; margin:6px 0 4px; letter-spacing:-.02em; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin:0 0 14px; box-shadow:0 0 0 1px var(--line); }
+  .label { font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 6px; }
+  .value { font:15px/1.35 ui-monospace, Menlo, monospace; word-break:break-all; user-select:all; -webkit-user-select:all; margin:0 0 12px; }
+  button { appearance:none; border:0; border-radius:12px; padding:12px 16px; width:100%; font:600 17px -apple-system, system-ui;
+           background:var(--accent); color:#fff; }
+  button.done { background:var(--ok); }
+  .hint { font-size:14px; color:var(--muted); margin:10px 0 0; }
+  .closed { text-align:center; padding:40px 16px; }
+</style>
+</head>
+<body>
+{{BODY}}
+<script>
+  function copy(id, btn) {
+    var el = document.getElementById(id), text = el.textContent.trim();
+    var ok = false;
+    try {
+      var t = document.createElement("textarea");
+      t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.focus(); t.setSelectionRange(0, text.length);
+      ok = document.execCommand("copy"); document.body.removeChild(t);
+    } catch (e) {}
+    if (!ok && navigator.clipboard) { navigator.clipboard.writeText(text); ok = true; }
+    var label = btn.textContent;
+    btn.textContent = ok ? "Copied ✓" : "Press and hold the text above to copy";
+    btn.className = ok ? "done" : "";
+    setTimeout(function () { btn.textContent = label; btn.className = ""; }, 2000);
+  }
+  // Prefer the laptop's name (works on any network); fall back to its IP if this network blocks names.
+  (function () {
+    var el = document.getElementById("url"); if (!el) return;
+    var named = el.getAttribute("data-named"), ip = el.getAttribute("data-ip");
+    var done = false, timer = setTimeout(function () { if (!done) { done = true; el.textContent = ip + "/upload";
+      document.getElementById("url-hint").textContent = "This network doesn't allow laptop names, so this uses the laptop's IP address. If you change networks, scan the code again."; } }, 2500);
+    fetch(named + "/ping", { mode: "no-cors", cache: "no-store" }).then(function () {
+      if (!done) { done = true; clearTimeout(timer); el.textContent = named + "/upload"; }
+    }).catch(function () {});
+  })();
+</script>
+</body>
+</html>

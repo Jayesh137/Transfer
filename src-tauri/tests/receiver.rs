@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use futures_util::stream;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use transfer_lib::receiver::{self, ReceiverConfig, ReceiverEvent, ReceiverHandle, TextKind};
@@ -8,6 +9,11 @@ use transfer_lib::receiver::{self, ReceiverConfig, ReceiverEvent, ReceiverHandle
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 type Events = Arc<Mutex<Vec<ReceiverEvent>>>;
+
+thread_local! {
+    /// Per-test pairing switch (tokio tests run on their own thread).
+    static PAIRING: Arc<AtomicBool> = Arc::default();
+}
 
 async fn start_in(dir: &Path) -> (ReceiverHandle, Events, String) {
     let events: Events = Arc::default();
@@ -18,6 +24,8 @@ async fn start_in(dir: &Path) -> (ReceiverHandle, Events, String) {
         port: 0,
         dir: dir.to_path_buf(),
         version: "1.0.0".into(),
+        pairing: PAIRING.with(|p| p.clone()),
+        named_url: "http://thinkpad-transfer.local:8765".into(),
     };
     let handle = receiver::start(cfg, Arc::new(move |e| sink.lock().unwrap().push(e)))
         .await
@@ -264,6 +272,40 @@ async fn binary_or_typed_files_stay_files() {
 }
 
 #[tokio::test]
+async fn pair_page_hides_code_unless_pairing_is_open() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let page = client().get(format!("{base}/pair")).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(!html.contains(TOKEN));
+    assert!(html.contains("QR code button"));
+
+    PAIRING.with(|p| p.store(true, Ordering::SeqCst));
+    let html = client().get(format!("{base}/pair")).send().await.unwrap().text().await.unwrap();
+    assert!(html.contains(TOKEN));
+    assert!(html.contains("http://thinkpad-transfer.local:8765"));
+    assert!(html.contains(&format!("data-ip=\"{base}\"")));
+}
+
+#[tokio::test]
+async fn raw_utf8_filename_header_is_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let name = reqwest::header::HeaderValue::from_bytes("Café 🌅.jpg".as_bytes()).unwrap();
+    let r = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", name)
+        .body("x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    assert_eq!(files_in(d.path()), vec!["Café 🌅.jpg".to_string()]);
+}
+
+#[tokio::test]
 async fn stop_refuses_new_connections() {
     let d = tempfile::tempdir().unwrap();
     let (h, _e, base) = start_in(d.path()).await;
@@ -306,6 +348,8 @@ async fn port_in_use_is_addr_in_use() {
         port,
         dir: d.path().to_path_buf(),
         version: "1".into(),
+        pairing: Arc::default(),
+        named_url: String::new(),
     };
     let err = receiver::start(cfg, Arc::new(|_| {})).await.err().unwrap();
     assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
