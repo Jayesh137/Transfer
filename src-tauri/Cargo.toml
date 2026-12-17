@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "transfer"
 version = "0.1.0"
 description = "AirDrop-style iPhone to laptop transfer"
@@ -32,6 +32,7 @@ if-addrs = "0.13"
 qrcode = "0.14"
 mdns-sd = "0.13"
 hostname = "0.4"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json"] }

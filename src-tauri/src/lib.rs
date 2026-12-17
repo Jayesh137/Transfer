@@ -1,6 +1,8 @@
 pub mod auth;
 pub mod config;
+pub mod diagnostics;
 pub mod discovery;
+pub mod history;
 pub mod net;
 pub mod notify;
 pub mod qr;
