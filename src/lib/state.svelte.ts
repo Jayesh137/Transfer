@@ -41,11 +41,18 @@ class AppStore {
       api.onUploadFailed((id) => {
         this.incoming = this.incoming.filter((i) => i.id !== id);
       }),
+      api.onItemsRemoved((ids) => this.removeItems(ids)),
     ]);
     this.status = await api.getStatus();
     await this.reload();
     void this.recheck();
     return () => unlisten.forEach((u) => u());
+  }
+
+  /** Files deleted from the folder leave the timeline too. */
+  removeItems(ids: string[]) {
+    const gone = new Set(ids);
+    this.items = this.items.filter((i) => !gone.has(i.id));
   }
 
   addItem(item: Item) {

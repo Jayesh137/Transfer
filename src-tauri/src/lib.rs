@@ -339,6 +339,25 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Keeps the timeline in step with the folder: files deleted (or moved away) from
+/// From iPhone disappear from the window within a few seconds.
+fn watch_folder(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let history = app.state::<AppState>().history.clone();
+            let removed = tauri::async_runtime::spawn_blocking(move || history.remove_missing())
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            if !removed.is_empty() {
+                let _ = app.emit("items-removed", &removed);
+            }
+        }
+    });
+}
+
 fn watch_network(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut tick: u64 = 0;
@@ -376,10 +395,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app.path().app_config_dir()?;
     let host = hostname::get().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|_| "Laptop".into());
     let config = config::load_or_create(&config_dir, &host)?;
-    let desktop = app.path().desktop_dir()?;
-    let dir = storage::target_dir(&desktop);
+    let dir = storage::target_dir(&app.path().document_dir()?);
     let history = Arc::new(History::open(&config_dir.join("history.db"))?);
-    let _ = history.mark_missing();
+    // Versions before 0.1.3 saved to Desktop/From iPhone: move those files (and the
+    // timeline's links to them) into Documents/From iPhone.
+    if let Ok(desktop) = app.path().desktop_dir() {
+        if let Ok(moved) = storage::migrate_folder(&storage::target_dir(&desktop), &dir) {
+            let _ = history.relocate(&moved);
+        }
+    }
+    let _ = history.remove_missing();
 
     let notify_handle = handle.clone();
     let batcher = Batcher::new(
@@ -430,6 +455,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(async move {
         start_inner(&start_handle).await;
     });
+    watch_folder(handle.clone());
     watch_network(handle);
     Ok(())
 }

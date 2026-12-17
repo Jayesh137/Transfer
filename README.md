@@ -6,7 +6,7 @@
 
 ---
 
-On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A second later the file is in the Transfer window and in **Desktop › From iPhone**.
+On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A second later the file is in the Transfer window and in **Documents › From iPhone**.
 
 - **Anything:** photos (original HEIC), videos, PDFs, documents, text and links.
 - **Fast and private:** files go straight from phone to laptop over your Wi-Fi and never touch the internet.

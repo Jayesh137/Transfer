@@ -15,8 +15,45 @@ pub struct SavedFile {
     pub at: u64,
 }
 
-pub fn target_dir(desktop: &Path) -> PathBuf {
-    desktop.join("From iPhone")
+/// `<base>/From iPhone`; `base` is the user's Documents folder.
+pub fn target_dir(base: &Path) -> PathBuf {
+    base.join("From iPhone")
+}
+
+/// Moves the files of an old "From iPhone" folder (e.g. on the Desktop, where versions
+/// before 0.1.3 saved) into `new`, keeping both copies' files if `new` already has some
+/// (clashing names become "name (1).ext"). Removes `old` once it's empty.
+/// Returns (old path, new path) for every file moved.
+pub fn migrate_folder(old: &Path, new: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
+    let mut moved = Vec::new();
+    if !old.is_dir() || old == new {
+        return Ok(moved);
+    }
+    std::fs::create_dir_all(new)?;
+    for entry in std::fs::read_dir(old)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".partial-") {
+            let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
+        let dest = if new.join(&name).exists() { claim_unique_path(new, &name)? } else { new.join(&name) };
+        match std::fs::rename(entry.path(), &dest) {
+            Ok(()) => moved.push((entry.path(), dest)),
+            Err(e) => {
+                // e.g. a different drive: copy (files only), then delete the original.
+                if entry.file_type()?.is_file() && std::fs::copy(entry.path(), &dest).is_ok() {
+                    std::fs::remove_file(entry.path())?;
+                    moved.push((entry.path(), dest));
+                } else {
+                    let _ = std::fs::remove_file(&dest);
+                    return Err(e);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(old); // only succeeds once empty
+    Ok(moved)
 }
 
 const MAX_NAME_BYTES: usize = 200;
@@ -243,6 +280,41 @@ mod tests {
         assert_eq!(sniff_extension(b"PK\x03\x04..[Content_Types].xml..ppt/presentation.xml"), Some(".pptx"));
         assert_eq!(sniff_extension(b"PK\x03\x04..mimetypeapplication/epub+zip"), Some(".epub"));
         assert_eq!(sniff_extension(b"PK\x03\x04..Index/Document.iwa..Metadata/"), Some(".zip"));
+    }
+
+    #[test]
+    fn migrate_moves_files_and_removes_old_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("Desktop").join("From iPhone");
+        let new = d.path().join("Documents").join("From iPhone");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("IMG_1.PNG"), b"1").unwrap();
+        std::fs::write(old.join(".partial-abc"), b"junk").unwrap();
+        let moved = migrate_folder(&old, &new).unwrap();
+        assert_eq!(moved, vec![(old.join("IMG_1.PNG"), new.join("IMG_1.PNG"))]);
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(new.join("IMG_1.PNG")).unwrap(), b"1");
+    }
+
+    #[test]
+    fn migrate_merges_into_existing_folder_without_overwriting() {
+        let d = tempfile::tempdir().unwrap();
+        let (old, new) = (d.path().join("old"), d.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("a.txt"), b"old").unwrap();
+        std::fs::write(new.join("a.txt"), b"new").unwrap();
+        let moved = migrate_folder(&old, &new).unwrap();
+        assert_eq!(moved[0].1, new.join("a (1).txt"));
+        assert_eq!(std::fs::read(new.join("a.txt")).unwrap(), b"new");
+        assert_eq!(std::fs::read(new.join("a (1).txt")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn migrate_without_old_folder_does_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(migrate_folder(&d.path().join("nope"), &d.path().join("new")).unwrap().is_empty());
+        assert!(!d.path().join("new").exists());
     }
 
     #[test]

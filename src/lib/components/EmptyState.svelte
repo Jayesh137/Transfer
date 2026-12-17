@@ -18,7 +18,7 @@
       </span>
     </div>
     <p class="title">Ready when you are</p>
-    <p class="sub">On your iPhone, tap <strong>Share</strong>, then <strong>Transfer</strong>.<br />Files land here and in <strong>Desktop › From iPhone</strong>.</p>
+    <p class="sub">On your iPhone, tap <strong>Share</strong>, then <strong>Transfer</strong>.<br />Files land here and in <strong>Documents › From iPhone</strong>.</p>
     <button class="pill-btn primary" onclick={onPair}><Icon name="qr" size={14} />Set up your iPhone</button>
   {/if}
 </div>

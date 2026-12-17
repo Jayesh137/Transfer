@@ -59,6 +59,8 @@ export const api = {
     listen<UploadStarted>("upload-started", (e) => cb(e.payload)),
   onUploadProgress: (cb: (u: UploadProgress) => void): Promise<UnlistenFn> =>
     listen<UploadProgress>("upload-progress", (e) => cb(e.payload)),
+  onItemsRemoved: (cb: (ids: string[]) => void): Promise<UnlistenFn> =>
+    listen<string[]>("items-removed", (e) => cb(e.payload)),
   onUploadFailed: (cb: (id: string) => void): Promise<UnlistenFn> =>
     listen<string>("upload-failed", (e) => cb(e.payload)),
 };

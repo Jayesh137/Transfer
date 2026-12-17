@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -147,6 +147,39 @@ impl History {
         rows.collect()
     }
 
+    /// Points items at files that were moved (old path -> new path); the name follows
+    /// the new file name, and the item is "ok" again. Returns how many items changed.
+    pub fn relocate(&self, moved: &[(PathBuf, PathBuf)]) -> rusqlite::Result<u32> {
+        let conn = self.conn.lock().unwrap();
+        let mut changed = 0;
+        for (old, new) in moved {
+            let name = new.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            changed += conn.execute(
+                "UPDATE items SET path = ?1, name = ?2, status = 'ok' WHERE path = ?3",
+                params![new.to_string_lossy(), name, old.to_string_lossy()],
+            )? as u32;
+        }
+        Ok(changed)
+    }
+
+    /// Deletes items whose file was deleted (or moved out of) the folder, so the
+    /// timeline mirrors the folder. Failed uploads (no file) stay. Returns the removed ids.
+    pub fn remove_missing(&self) -> rusqlite::Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let gone: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT id, path FROM items WHERE path IS NOT NULL")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.filter_map(Result::ok)
+                .filter(|(_, p)| !Path::new(p).exists())
+                .map(|(id, _)| id)
+                .collect()
+        };
+        for id in &gone {
+            conn.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+        }
+        Ok(gone)
+    }
+
     /// Flags "ok" file items whose file no longer exists. Returns how many changed.
     pub fn mark_missing(&self) -> rusqlite::Result<u32> {
         let conn = self.conn.lock().unwrap();
@@ -188,6 +221,48 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let h = History::open(&d.path().join("history.db")).unwrap();
         (d, h)
+    }
+
+    #[test]
+    fn remove_missing_drops_deleted_files_only() {
+        let (d, h) = db();
+        let kept = d.path().join("kept.png");
+        std::fs::write(&kept, b"x").unwrap();
+        let mut a = item("a", "file", "kept.png", 1);
+        a.path = Some(kept.to_string_lossy().into());
+        let mut b = item("b", "file", "gone.png", 2);
+        b.path = Some(d.path().join("gone.png").to_string_lossy().into());
+        let mut c = item("c", "failed", "big.mov", 3);
+        c.status = "failed".into();
+        for i in [&a, &b, &c] {
+            h.insert(i).unwrap();
+        }
+        assert_eq!(h.remove_missing().unwrap(), vec!["b".to_string()]);
+        let ids: Vec<String> = h.list(None, Filter::All, 10).unwrap().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec!["c".to_string(), "a".to_string()]);
+    }
+
+    #[test]
+    fn relocate_updates_paths_and_revives_missing() {
+        let (d, h) = db();
+        let new_file = d.path().join("IMG_1.PNG");
+        std::fs::write(&new_file, b"x").unwrap();
+        let mut a = item("a", "file", "IMG_1.PNG", 1);
+        a.path = Some("C:/old/IMG_1.PNG".into());
+        a.status = "missing".into();
+        let mut b = item("b", "file", "other.pdf", 2);
+        b.path = Some("C:/elsewhere/other.pdf".into());
+        h.insert(&a).unwrap();
+        h.insert(&b).unwrap();
+
+        let moved = vec![(PathBuf::from("C:/old/IMG_1.PNG"), new_file.clone())];
+        assert_eq!(h.relocate(&moved).unwrap(), 1);
+        let items = h.list(None, Filter::All, 10).unwrap();
+        let a2 = items.iter().find(|i| i.id == "a").unwrap();
+        assert_eq!(a2.path.as_deref(), Some(new_file.to_string_lossy().as_ref()));
+        assert_eq!(a2.name, "IMG_1.PNG");
+        assert_eq!(a2.status, "ok");
+        assert_eq!(items.iter().find(|i| i.id == "b").unwrap().path.as_deref(), Some("C:/elsewhere/other.pdf"));
     }
 
     #[test]

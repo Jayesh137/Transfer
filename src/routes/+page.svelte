@@ -72,7 +72,7 @@
   {/if}
 
   <footer>
-    <button class="folder" onclick={() => api.openFolder()} title="Open Desktop › From iPhone">
+    <button class="folder" onclick={() => api.openFolder()} title="Open Documents › From iPhone">
       <Icon name="folder" size={14} /> From iPhone
     </button>
     {#if receiving}

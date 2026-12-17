@@ -9,7 +9,9 @@
   <array>
     <string>_transfer._tcp</string>
   </array>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Transfer saves the files you send from your iPhone to the "From iPhone" folder in Documents.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Transfer saves the files you send from your iPhone to the "From iPhone" folder on your Desktop.</string>
+  <string>Transfer moves files saved by older versions from the Desktop to Documents.</string>
 </dict>
 </plist>

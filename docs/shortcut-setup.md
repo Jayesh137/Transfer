@@ -51,7 +51,7 @@ Tap **Done** (top right). Then on the laptop, close the QR sheet.
 1. Take a screenshot.
 2. Tap the thumbnail, then **Share** (top right), and scroll the app row to find **Transfer**.
 3. The first time, iOS asks to find devices on your **local network**. Tap **Allow**. It may also ask to *connect to* the laptop: tap **Always Allow**.
-4. The screenshot appears in the Transfer window on the laptop, and in **Desktop › From iPhone**.
+4. The screenshot appears in the Transfer window on the laptop, and in **Documents › From iPhone**.
 
 The Transfer icon will be far down the Share menu at first. Scroll to the end of the app row, tap **More**, then **Edit**, and drag Transfer near the front.
 
