@@ -77,16 +77,18 @@ mod tests {
     fn batcher_coalesces() {
         let (log, flush) = recorder();
         let b = Batcher::new(Duration::from_millis(100), flush);
+        let mut last_push = Instant::now();
         for i in 0..3 {
-            b.push(file(&i.to_string()));
             std::thread::sleep(Duration::from_millis(20));
+            last_push = Instant::now();
+            b.push(file(&i.to_string()));
         }
-        let last_push = Instant::now();
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(400));
         let log = log.lock().unwrap();
         assert_eq!(log.len(), 1, "{log:?}");
         assert_eq!(log[0].1, 3);
-        assert!(log[0].0.duration_since(last_push) >= Duration::from_millis(60));
+        // The flush waits a full window after the last push (allow a little clock slack).
+        assert!(log[0].0.duration_since(last_push) >= Duration::from_millis(90), "{log:?}");
     }
 
     #[test]
