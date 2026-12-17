@@ -46,6 +46,12 @@
   --on-accent: #ffffff;
   --live: #1f9d6b;
   --warn: #9a5b08;
+  /* Translucent tints (color-mix needs Safari 16.2; Big Sur may be older). */
+  --accent-a09: rgba(91, 91, 214, 0.09);
+  --accent-a30: rgba(91, 91, 214, 0.3);
+  --live-a11: rgba(31, 157, 107, 0.11);
+  --live-a22: rgba(31, 157, 107, 0.22);
+  --warn-a20: rgba(154, 91, 8, 0.2);
   --warn-soft: rgba(214, 140, 30, 0.13);
   --danger: #c23434;
   --shadow-1: 0 1px 2px rgba(20, 20, 40, 0.06), 0 1px 1px rgba(20, 20, 40, 0.04);
@@ -71,6 +77,12 @@
     --on-accent: #14142a;
     --live: #3ccf91;
     --warn: #f0b45a;
+    /* Translucent tints (color-mix needs Safari 16.2; Big Sur may be older). */
+    --accent-a09: rgba(142, 140, 246, 0.09);
+    --accent-a30: rgba(142, 140, 246, 0.3);
+    --live-a11: rgba(60, 207, 145, 0.11);
+    --live-a22: rgba(60, 207, 145, 0.22);
+    --warn-a20: rgba(240, 180, 90, 0.2);
     --warn-soft: rgba(240, 180, 90, 0.14);
     --danger: #f07272;
     --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);

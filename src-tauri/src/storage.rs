@@ -54,7 +54,19 @@ pub fn sniff_extension(head: &[u8]) -> Option<&'static str> {
     } else if head.starts_with(b"%PDF") {
         Some(".pdf")
     } else if head.starts_with(b"PK\x03\x04") {
-        Some(".zip")
+        // Office and EPUB files are ZIPs; their first entries name what's inside.
+        let has = |needle: &[u8]| head.windows(needle.len()).any(|w| w == needle);
+        Some(if has(b"word/") {
+            ".docx"
+        } else if has(b"xl/") {
+            ".xlsx"
+        } else if has(b"ppt/") {
+            ".pptx"
+        } else if has(b"application/epub+zip") {
+            ".epub"
+        } else {
+            ".zip"
+        })
     } else if !head.is_empty() && !head.contains(&0) && is_utf8_prefix(head) {
         Some(".txt")
     } else {
@@ -70,7 +82,8 @@ fn is_utf8_prefix(b: &[u8]) -> bool {
     }
 }
 
-const SNIFF_BYTES: usize = 64;
+/// Enough to reach the "word/…" entry in an Office file's ZIP headers.
+const SNIFF_BYTES: usize = 8192;
 
 /// Splits "name.ext" into ("name", ".ext"); a leading dot or no dot means no extension.
 fn split_ext(name: &str) -> (&str, &str) {
@@ -226,6 +239,10 @@ mod tests {
         assert_eq!(sniff_extension(b"RIFF\0\0\0\0WEBPVP8 "), Some(".webp"));
         assert_eq!(sniff_extension("Caf\u{e9} note".as_bytes()), Some(".txt"));
         assert_eq!(sniff_extension(&[0x00, 0x01, 0xFE]), None);
+        assert_eq!(sniff_extension(b"PK\x03\x04..[Content_Types].xml..xl/workbook.xml"), Some(".xlsx"));
+        assert_eq!(sniff_extension(b"PK\x03\x04..[Content_Types].xml..ppt/presentation.xml"), Some(".pptx"));
+        assert_eq!(sniff_extension(b"PK\x03\x04..mimetypeapplication/epub+zip"), Some(".epub"));
+        assert_eq!(sniff_extension(b"PK\x03\x04..Index/Document.iwa..Metadata/"), Some(".zip"));
     }
 
     #[test]
@@ -243,6 +260,9 @@ mod tests {
         let png = Bytes::from_static(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
         let f = save_stream(d.path(), "IMG_0328", stream::iter([Ok::<_, std::io::Error>(png)])).await.unwrap();
         assert_eq!(f.name, "IMG_0328.PNG");
+        let docx = Bytes::from_static(b"PK\x03\x04....[Content_Types].xml....word/document.xml");
+        let f = save_stream(d.path(), "Report", stream::iter([Ok::<_, std::io::Error>(docx)])).await.unwrap();
+        assert_eq!(f.name, "Report.docx");
         let zip = Bytes::from_static(b"PK\x03\x04");
         let f = save_stream(d.path(), "notes.docx", stream::iter([Ok::<_, std::io::Error>(zip)])).await.unwrap();
         assert_eq!(f.name, "notes.docx");

@@ -37,8 +37,7 @@ Open the **Shortcuts** app and tap **+** (top right).
 6. Tap **Add new header** again.
    - In **Key**, type `X-Filename`.
    - In **Text**, tap the box, then tap **Repeat Item** in the bar above the keyboard.
-   - Tap the blue **Repeat Item** bubble you just added and choose **Name**.
-   - Tap just after that bubble and type a full stop `.`, then tap **Repeat Item** again and choose **File Extension**. It should now read *Repeat Item Name . Repeat Item File Extension*. (iOS leaves the extension off the name. Transfer can usually work it out anyway, but this makes Word, Excel and other files come out right.)
+   - Tap the blue **Repeat Item** bubble you just added and choose **Name**. It should now read *Repeat Item Name*. iOS leaves the extension (.PNG, .pdf…) off the name; Transfer adds it back by looking at the file.
 7. **Request Body:** change *JSON* to **File**. Tap **File** and choose **Repeat Item**.
 
 **Action 3: Show Notification**, which goes *after* End Repeat
@@ -64,7 +63,7 @@ Repeat with each item in  Shortcut Input
     Get contents of  http://thinkpad-transfer.local:8765/upload
         Method: POST
         Headers:  X-Transfer-Token = (your code)
-                  X-Filename       = Repeat Item › Name . Repeat Item › File Extension
+                  X-Filename       = Repeat Item › Name
         Request Body: File = Repeat Item
 End Repeat
 Show notification  Sent to ThinkPad ✓

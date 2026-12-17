@@ -34,8 +34,8 @@
   }
   .pill.live {
     color: var(--live);
-    background: color-mix(in srgb, var(--live) 11%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 22%, transparent);
+    background: var(--live-a11);
+    box-shadow: inset 0 0 0 1px var(--live-a22);
   }
   .dot {
     position: relative;

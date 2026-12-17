@@ -15,6 +15,12 @@ export default defineConfig(() => ({
     setupFiles: ["src/test-setup.ts"],
   },
 
+  // The Mac app runs in the system WebKit: Big Sur (macOS 11) ships Safari 14–16.
+  build: {
+    target: ["es2022", "safari15"],
+    cssTarget: ["safari15"],
+  },
+
   // Tauri-specific: keep Rust errors visible, fixed port, don't watch src-tauri.
   clearScreen: false,
   server: {

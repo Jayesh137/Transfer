@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Merged into Transfer.app's Info.plist by Tauri. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Transfer receives files from your iPhone over your local network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_transfer._tcp</string>
+  </array>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Transfer saves the files you send from your iPhone to the "From iPhone" folder on your Desktop.</string>
+</dict>
+</plist>

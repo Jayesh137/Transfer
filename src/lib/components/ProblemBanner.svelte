@@ -57,7 +57,7 @@
     padding: 9px 10px 9px 12px;
     border-radius: var(--radius-md);
     background: var(--warn-soft);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 20%, transparent);
+    box-shadow: inset 0 0 0 1px var(--warn-a20);
   }
   .icon {
     color: var(--warn);

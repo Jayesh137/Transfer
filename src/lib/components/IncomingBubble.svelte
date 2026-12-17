@@ -42,7 +42,7 @@
     padding: 9px 12px 9px 9px;
     border-radius: var(--radius-lg);
     background: var(--surface);
-    box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+    box-shadow: var(--shadow-1), inset 0 0 0 1px var(--accent-a30);
     overflow: hidden;
   }
   .ring {
@@ -91,7 +91,7 @@
   .shimmer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 9%, transparent) 50%, transparent 70%);
+    background: linear-gradient(100deg, transparent 30%, var(--accent-a09) 50%, transparent 70%);
     transform: translateX(-100%);
     animation: sweep 1.8s var(--ease-out) infinite;
     pointer-events: none;
