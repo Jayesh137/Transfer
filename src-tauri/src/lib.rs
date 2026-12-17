@@ -341,8 +341,10 @@ fn show_main_window(app: &AppHandle) {
 
 fn watch_network(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        let mut tick: u64 = 0;
         loop {
             tokio::time::sleep(Duration::from_secs(10)).await;
+            tick += 1;
             let state = app.state::<AppState>();
             let now = net::lan_ipv4();
             let changed = {
@@ -357,6 +359,13 @@ fn watch_network(app: AppHandle) {
                     state.readvertise();
                 }
                 let _ = app.emit("status-changed", state.status(receiving));
+            } else {
+                // Another laptop had transfer.local when we started; try to take it back
+                // (if that laptop has since closed, the iPhone can now reach this one).
+                let lost = state.advertiser.lock().unwrap().as_ref().is_some_and(|a| a.alias_lost());
+                if lost && tick % 3 == 0 && state.receiver.lock().await.is_some() {
+                    state.readvertise();
+                }
             }
         }
     });

@@ -26,6 +26,16 @@ use std::net::IpAddr;
 pub struct Advertiser {
     daemon: ServiceDaemon,
     fullnames: Vec<String>,
+    /// Set when another open laptop already owned `transfer.local` and mDNS renamed ours.
+    alias_lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Advertiser {
+    /// True if we gave up `transfer.local` to another laptop. Re-advertising later
+    /// reclaims it once that laptop has closed (or gives it up again if it hasn't).
+    pub fn alias_lost(&self) -> bool {
+        self.alias_lost.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl Drop for Advertiser {
@@ -42,6 +52,21 @@ impl Drop for Advertiser {
 pub fn advertise(slug: &str, ip: Ipv4Addr, port: u16) -> Result<Advertiser, String> {
     let label = host_label(slug);
     let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
+    let alias_lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Ok(events) = daemon.monitor() {
+        let flag = alias_lost.clone();
+        let shared = format!("{SHARED_HOST}.local.");
+        std::thread::spawn(move || {
+            // Ends when the daemon shuts down and the channel closes.
+            while let Ok(ev) = events.recv() {
+                if let mdns_sd::DaemonEvent::NameChange(change) = ev {
+                    if change.original == shared {
+                        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+            }
+        });
+    }
     let mut fullnames = Vec::new();
     for (instance, host) in [(label.clone(), label.clone()), (format!("{label}-shared"), SHARED_HOST.to_string())] {
         let info = ServiceInfo::new(
@@ -56,7 +81,7 @@ pub fn advertise(slug: &str, ip: Ipv4Addr, port: u16) -> Result<Advertiser, Stri
         fullnames.push(info.get_fullname().to_string());
         daemon.register(info).map_err(|e| e.to_string())?;
     }
-    Ok(Advertiser { daemon, fullnames })
+    Ok(Advertiser { daemon, fullnames, alias_lost })
 }
 
 /// Other open Transfer laptops on the network: (address, port), excluding `own_ip`.
