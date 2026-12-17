@@ -60,7 +60,7 @@ The Transfer icon will be far down the Share menu at first. Scroll to the end of
 ```
 Receive  Images and 18 more  from  Share Sheet
 Repeat with each item in  Shortcut Input
-    Get contents of  http://thinkpad-transfer.local:8765/upload
+    Get contents of  http://transfer.local:8765/upload
         Method: POST
         Headers:  X-Transfer-Token = (your code)
                   X-Filename       = Repeat Item › Name
@@ -68,6 +68,17 @@ Repeat with each item in  Shortcut Input
 End Repeat
 Show notification  Sent to ThinkPad ✓
 ```
+
+## More than one laptop? Use the same Shortcut
+
+You need **one Transfer Shortcut**. It sends to `transfer.local`, which is whichever Transfer laptop is open. If two laptops are open at once, it goes to the one that was opened first.
+
+The laptops just need to share a pairing code. To set that up:
+1. Install Transfer on the second laptop and open it.
+2. On the **first** laptop, the one your iPhone already works with, click the **QR code button**.
+3. On the **second** laptop, click the **QR code button**, then **Link**. It shows *Linked with …*.
+
+That's it: nothing changes on the iPhone.
 
 ## If something goes wrong
 
