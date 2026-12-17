@@ -1,5 +1,9 @@
 pub mod auth;
 pub mod config;
+pub mod discovery;
+pub mod net;
+pub mod notify;
+pub mod qr;
 pub mod receiver;
 pub mod storage;
 
