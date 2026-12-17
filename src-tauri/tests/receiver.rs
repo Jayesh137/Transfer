@@ -1,0 +1,271 @@
+use bytes::Bytes;
+use futures_util::stream;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use transfer_lib::receiver::{self, ReceiverConfig, ReceiverEvent, ReceiverHandle, TextKind};
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+type Events = Arc<Mutex<Vec<ReceiverEvent>>>;
+
+async fn start_in(dir: &Path) -> (ReceiverHandle, Events, String) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let cfg = ReceiverConfig {
+        name: "ThinkPad".into(),
+        token: TOKEN.into(),
+        port: 0,
+        dir: dir.to_path_buf(),
+        version: "1.0.0".into(),
+    };
+    let handle = receiver::start(cfg, Arc::new(move |e| sink.lock().unwrap().push(e)))
+        .await
+        .unwrap();
+    let base = format!("http://127.0.0.1:{}", handle.port);
+    (handle, events, base)
+}
+
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| rd.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::new()
+}
+
+#[tokio::test]
+async fn ping_with_token_returns_identity() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let r = client().get(format!("{base}/ping")).header("X-Transfer-Token", TOKEN).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["app"], "transfer");
+    assert_eq!(v["name"], "ThinkPad");
+    assert_eq!(v["version"], "1.0.0");
+}
+
+#[tokio::test]
+async fn ping_without_or_wrong_token_is_401_with_json_error() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let r = client().get(format!("{base}/ping")).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["error"], "Wrong pairing code. Re-pair this phone.");
+    let r = client().get(format!("{base}/ping")).header("X-Transfer-Token", "nope").send().await.unwrap();
+    assert_eq!(r.status(), 401);
+}
+
+#[tokio::test]
+async fn upload_saves_file_and_emits_events() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let r = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "Caf%C3%A9%20%F0%9F%8E%89.HEIC")
+        .body(vec![7u8; 1000])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["saved"], "Café 🎉.HEIC");
+    assert_eq!(std::fs::read(d.path().join("Café 🎉.HEIC")).unwrap(), vec![7u8; 1000]);
+
+    let ev = events.lock().unwrap();
+    assert!(matches!(&ev[0], ReceiverEvent::Started { name, expected: Some(1000), .. } if name == "Café 🎉.HEIC"));
+    let saved: Vec<_> = ev.iter().filter(|e| matches!(e, ReceiverEvent::Saved { .. })).collect();
+    assert_eq!(saved.len(), 1);
+}
+
+#[tokio::test]
+async fn upload_same_name_twice_dedupes() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    for expected in ["a.png", "a (1).png"] {
+        let r = client()
+            .post(format!("{base}/upload"))
+            .header("X-Transfer-Token", TOKEN)
+            .header("X-Filename", "a.png")
+            .body("x")
+            .send()
+            .await
+            .unwrap();
+        let v: serde_json::Value = r.json().await.unwrap();
+        assert_eq!(v["saved"], expected);
+    }
+}
+
+#[tokio::test]
+async fn upload_without_filename_uses_fallback() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let r = client().post(format!("{base}/upload")).header("X-Transfer-Token", TOKEN).body("x").send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert!(v["saved"].as_str().unwrap().starts_with("file-"));
+}
+
+#[tokio::test]
+async fn upload_large_streams() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let chunk = Bytes::from(vec![1u8; 1 << 20]);
+    let body = stream::iter((0..300).map(move |_| Ok::<_, std::io::Error>(chunk.clone())));
+    let r = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "big.bin")
+        .body(reqwest::Body::wrap_stream(body))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    assert_eq!(std::fs::metadata(d.path().join("big.bin")).unwrap().len(), 300 << 20);
+}
+
+#[tokio::test]
+async fn upload_wrong_token_saves_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let r = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", "wrong")
+        .header("X-Filename", "a.png")
+        .body("x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(files_in(d.path()).is_empty());
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn client_abort_leaves_no_partial_and_emits_failed() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let body = stream::iter(vec![
+        Ok(Bytes::from(vec![0u8; 1 << 20])),
+        Err(std::io::Error::other("phone locked")),
+    ]);
+    let _ = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "trip.mov")
+        .body(reqwest::Body::wrap_stream(body))
+        .send()
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(files_in(d.path()).is_empty(), "left: {:?}", files_in(d.path()));
+    let ev = events.lock().unwrap();
+    assert!(ev.iter().any(|e| matches!(e, ReceiverEvent::Failed { name, .. } if name == "trip.mov")));
+}
+
+#[tokio::test]
+async fn progress_events_are_monotonic() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let body = stream::iter(0..10).then(|_| async {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        Ok::<_, std::io::Error>(Bytes::from(vec![0u8; 512 * 1024]))
+    });
+    let r = client()
+        .post(format!("{base}/upload"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Filename", "slow.bin")
+        .body(reqwest::Body::wrap_stream(Box::pin(body)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let ev = events.lock().unwrap();
+    let progress: Vec<u64> = ev
+        .iter()
+        .filter_map(|e| match e {
+            ReceiverEvent::Progress { bytes, .. } => Some(*bytes),
+            _ => None,
+        })
+        .collect();
+    assert!(progress.len() >= 2, "progress events: {progress:?}");
+    assert!(progress.windows(2).all(|w| w[0] < w[1]));
+    assert!(matches!(ev.last(), Some(ReceiverEvent::Saved { .. })));
+}
+
+#[tokio::test]
+async fn text_endpoint_saves_txt_and_emits() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, events, base) = start_in(d.path()).await;
+    let r = client()
+        .post(format!("{base}/text"))
+        .header("X-Transfer-Token", TOKEN)
+        .header("X-Kind", "url")
+        .body("https://apple.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let files = files_in(d.path());
+    assert_eq!(files.len(), 1);
+    assert!(files[0].ends_with(".txt"));
+    assert_eq!(std::fs::read_to_string(d.path().join(&files[0])).unwrap(), "https://apple.com");
+    let ev = events.lock().unwrap();
+    assert!(ev.iter().any(|e| matches!(e, ReceiverEvent::Text { kind: TextKind::Url, text, .. } if text == "https://apple.com")));
+}
+
+#[tokio::test]
+async fn stop_refuses_new_connections() {
+    let d = tempfile::tempdir().unwrap();
+    let (h, _e, base) = start_in(d.path()).await;
+    h.stop().await;
+    let r = client().get(format!("{base}/ping")).header("X-Transfer-Token", TOKEN).send().await;
+    assert!(r.is_err());
+}
+
+#[tokio::test]
+async fn stop_during_upload_completes_it() {
+    let d = tempfile::tempdir().unwrap();
+    let (h, _e, base) = start_in(d.path()).await;
+    let body = stream::iter(0..50).then(|_| async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        Ok::<_, std::io::Error>(Bytes::from(vec![0u8; 1 << 20]))
+    });
+    let upload = tokio::spawn(
+        client()
+            .post(format!("{base}/upload"))
+            .header("X-Transfer-Token", TOKEN)
+            .header("X-Filename", "video.mov")
+            .body(reqwest::Body::wrap_stream(Box::pin(body)))
+            .send(),
+    );
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    h.stop().await;
+    let r = upload.await.unwrap().unwrap();
+    assert_eq!(r.status(), 201);
+    assert_eq!(std::fs::metadata(d.path().join("video.mov")).unwrap().len(), 50 << 20);
+}
+
+#[tokio::test]
+async fn port_in_use_is_addr_in_use() {
+    let taken = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let d = tempfile::tempdir().unwrap();
+    let cfg = ReceiverConfig {
+        name: "x".into(),
+        token: TOKEN.into(),
+        port,
+        dir: d.path().to_path_buf(),
+        version: "1".into(),
+    };
+    let err = receiver::start(cfg, Arc::new(|_| {})).await.err().unwrap();
+    assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+}
+
+use futures_util::StreamExt;
