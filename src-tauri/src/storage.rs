@@ -25,6 +25,53 @@ const RESERVED: &[&str] = &[
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
+/// True for "photo.PNG" / "report.docx"; false for "IMG_0328", "Mr. Smith", "Version 1.0 notes".
+pub fn has_extension(name: &str) -> bool {
+    let (_, ext) = split_ext(name);
+    let ext = ext.trim_start_matches('.');
+    (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && ext.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// Guesses an extension from a file's first bytes. iOS Shortcuts' "Name" leaves the
+/// extension off, and without one Windows can't open the file.
+pub fn sniff_extension(head: &[u8]) -> Option<&'static str> {
+    let ftyp = |brands: &[&[u8]]| head.len() >= 12 && &head[4..8] == b"ftyp" && brands.contains(&&head[8..12]);
+    if head.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some(".PNG")
+    } else if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(".JPG")
+    } else if head.starts_with(b"GIF8") {
+        Some(".GIF")
+    } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
+        Some(".webp")
+    } else if ftyp(&[b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1"]) {
+        Some(".HEIC")
+    } else if ftyp(&[b"qt  "]) {
+        Some(".MOV")
+    } else if head.len() >= 8 && &head[4..8] == b"ftyp" {
+        Some(".MP4")
+    } else if head.starts_with(b"%PDF") {
+        Some(".pdf")
+    } else if head.starts_with(b"PK\x03\x04") {
+        Some(".zip")
+    } else if !head.is_empty() && !head.contains(&0) && is_utf8_prefix(head) {
+        Some(".txt")
+    } else {
+        None
+    }
+}
+
+/// Valid UTF-8, allowing a character cut off at the end of the sample.
+fn is_utf8_prefix(b: &[u8]) -> bool {
+    match std::str::from_utf8(b) {
+        Ok(_) => true,
+        Err(e) => e.error_len().is_none(),
+    }
+}
+
+const SNIFF_BYTES: usize = 64;
+
 /// Splits "name.ext" into ("name", ".ext"); a leading dot or no dot means no extension.
 fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
@@ -103,11 +150,16 @@ where
     tokio::fs::create_dir_all(dir).await?;
     let partial = dir.join(format!(".partial-{}", uuid::Uuid::new_v4()));
 
+    let mut head: Vec<u8> = Vec::with_capacity(SNIFF_BYTES);
     let result: std::io::Result<u64> = async {
         let mut file = tokio::fs::File::create(&partial).await?;
         let mut size = 0u64;
         while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(std::io::Error::other)?;
+            if head.len() < SNIFF_BYTES {
+                let take = (SNIFF_BYTES - head.len()).min(chunk.len());
+                head.extend_from_slice(&chunk[..take]);
+            }
             file.write_all(&chunk).await?;
             size += chunk.len() as u64;
         }
@@ -126,7 +178,12 @@ where
     };
 
     let fallback = format!("file-{}", now_ms());
-    let name = sanitize_filename(raw_name, &fallback);
+    let mut name = sanitize_filename(raw_name, &fallback);
+    if !has_extension(&name) {
+        if let Some(ext) = sniff_extension(&head) {
+            name = sanitize_filename(&format!("{name}{ext}"), &fallback);
+        }
+    }
     let finalize = || -> std::io::Result<PathBuf> {
         let path = claim_unique_path(dir, &name)?;
         if let Err(e) = std::fs::rename(&partial, &path) {
@@ -155,6 +212,41 @@ where
 mod tests {
     use super::*;
     use futures_util::stream;
+
+    #[test]
+    fn sniffs_extension_from_content() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
+        assert_eq!(sniff_extension(&png), Some(".PNG"));
+        assert_eq!(sniff_extension(&[0xFF, 0xD8, 0xFF, 0xE0]), Some(".JPG"));
+        assert_eq!(sniff_extension(b"\0\0\0\x18ftypheic\0\0"), Some(".HEIC"));
+        assert_eq!(sniff_extension(b"\0\0\0\x14ftypqt  \0\0"), Some(".MOV"));
+        assert_eq!(sniff_extension(b"\0\0\0\x18ftypmp42\0\0"), Some(".MP4"));
+        assert_eq!(sniff_extension(b"%PDF-1.7"), Some(".pdf"));
+        assert_eq!(sniff_extension(b"GIF89a"), Some(".GIF"));
+        assert_eq!(sniff_extension(b"RIFF\0\0\0\0WEBPVP8 "), Some(".webp"));
+        assert_eq!(sniff_extension("Caf\u{e9} note".as_bytes()), Some(".txt"));
+        assert_eq!(sniff_extension(&[0x00, 0x01, 0xFE]), None);
+    }
+
+    #[test]
+    fn has_extension_rules() {
+        assert!(has_extension("IMG_1.PNG"));
+        assert!(has_extension("report.docx"));
+        assert!(!has_extension("IMG_0328"));
+        assert!(!has_extension("Mr. Smith"));
+        assert!(!has_extension("Version 1.0 notes"));
+    }
+
+    #[tokio::test]
+    async fn adds_extension_when_name_has_none() {
+        let d = tempfile::tempdir().unwrap();
+        let png = Bytes::from_static(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
+        let f = save_stream(d.path(), "IMG_0328", stream::iter([Ok::<_, std::io::Error>(png)])).await.unwrap();
+        assert_eq!(f.name, "IMG_0328.PNG");
+        let zip = Bytes::from_static(b"PK\x03\x04");
+        let f = save_stream(d.path(), "notes.docx", stream::iter([Ok::<_, std::io::Error>(zip)])).await.unwrap();
+        assert_eq!(f.name, "notes.docx");
+    }
 
     fn names_in(dir: &Path) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(dir)
