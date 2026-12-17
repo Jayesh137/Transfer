@@ -52,7 +52,7 @@ jobs:
       - name: Test
         run: |
           npm test
-          cargo test --manifest-path src-tauri/Cargo.toml --lib
+          cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build
         run: npx tauri build ${{ matrix.args }}

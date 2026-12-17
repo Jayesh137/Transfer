@@ -340,6 +340,50 @@ fn clear_history(state: State<AppState>) -> Result<(), String> {
     state.history.clear().map_err(|e| e.to_string())
 }
 
+/// Downloads the newer release (its signature is checked by the updater plugin) and
+/// installs it. On Windows the installer is started through `cmd /c start`, which
+/// runs it like a double-click (Transfer is installed for all users, so it may need
+/// admin rights); the plugin's own launch failed there when called from the app.
+/// On macOS the plugin replaces the app bundle, then Transfer restarts.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let err = |e: tauri_plugin_updater::Error| e.to_string();
+    let update = app
+        .updater()
+        .map_err(err)?
+        .check()
+        .await
+        .map_err(err)?
+        .ok_or("Transfer is already up to date.")?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(err)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let dir = std::env::temp_dir().join(format!("Transfer-{}-update", update.version));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let exe = dir.join(format!("Transfer_{}_x64-setup.exe", update.version));
+        std::fs::write(&exe, &bytes).map_err(|e| e.to_string())?;
+        // /P: progress only, /UPDATE: keep settings, /R: reopen Transfer afterwards.
+        std::process::Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(&exe)
+            .args(["/P", "/UPDATE", "/R"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Couldn't start the installer: {e}"))?;
+        app.exit(0); // frees port 8765 for the new version
+    }
+    #[cfg(not(windows))]
+    {
+        update.install(bytes).map_err(err)?;
+        app.restart();
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
 #[tauri::command]
 fn list_items(app: AppHandle, state: State<AppState>, before: Option<i64>, filter: Filter, limit: u32) -> Result<Vec<Item>, String> {
     let items = state.history.list(before, filter, limit.min(200)).map_err(|e| e.to_string())?;
@@ -552,7 +596,6 @@ pub fn run() {
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -563,6 +606,7 @@ pub fn run() {
             set_pairing,
             share_to_phone,
             clear_history,
+            install_update,
             link_laptops,
             list_items,
             search,

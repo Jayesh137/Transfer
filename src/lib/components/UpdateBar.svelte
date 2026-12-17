@@ -1,14 +1,13 @@
 <script lang="ts">
   import { check, type Update } from "@tauri-apps/plugin-updater";
-  import { relaunch } from "@tauri-apps/plugin-process";
+  import { invoke } from "@tauri-apps/api/core";
   import Icon from "./Icon.svelte";
 
   // Checks GitHub Releases for a newer signed version shortly after launch.
   // Offline or no update: shows nothing.
   let update = $state<Update | null>(null);
   let phase = $state<"ready" | "downloading" | "failed">("ready");
-  let got = $state(0);
-  let total = $state(0);
+  let problem = $state("");
 
   $effect(() => {
     const t = setTimeout(async () => {
@@ -21,21 +20,17 @@
     return () => clearTimeout(t);
   });
 
+  // Downloads, checks the signature, installs and reopens Transfer (Rust side).
   async function install() {
     if (!update) return;
     phase = "downloading";
     try {
-      await update.downloadAndInstall((e) => {
-        if (e.event === "Started") total = e.data.contentLength ?? 0;
-        else if (e.event === "Progress") got += e.data.chunkLength;
-      });
-      await relaunch();
-    } catch {
+      await invoke("install_update");
+    } catch (e) {
+      problem = String(e);
       phase = "failed";
     }
   }
-
-  const pct = $derived(total ? Math.min(100, Math.round((got / total) * 100)) : 0);
 </script>
 
 {#if update}
@@ -43,9 +38,9 @@
     <Icon name="arrowDown" size={14} stroke={2} />
     <span class="text">
       {#if phase === "downloading"}
-        Updating to {update.version}… {pct ? `${pct}%` : ""}
+        Updating to {update.version}… Transfer will reopen by itself.
       {:else if phase === "failed"}
-        Couldn't update. Check your internet and try again.
+        Couldn't update{problem ? `: ${problem}` : "."} Try again later.
       {:else}
         Transfer {update.version} is ready
       {/if}
