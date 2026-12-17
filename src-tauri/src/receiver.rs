@@ -277,14 +277,22 @@ async fn upload(State(s): State<Arc<Shared>>, headers: HeaderMap, body: Body) ->
 
     match result {
         Ok(file) => {
-            let saved = file.name.clone();
-            match sniff_page(file).await {
-                Page::Link { url, file } => (s.on_event)(ReceiverEvent::Text { id, kind: TextKind::Url, text: url, file }),
-                Page::NotPage(file) => match sniff_text(&file).await {
-                    Some((kind, text)) => (s.on_event)(ReceiverEvent::Text { id, kind, text, file }),
-                    None => (s.on_event)(ReceiverEvent::Saved { id, file }),
-                },
-            }
+            // Name of what was finally kept (a web page becomes a "Link …" file).
+            let saved = match sniff_page(file).await {
+                Page::Link { url, file } => {
+                    let name = file.name.clone();
+                    (s.on_event)(ReceiverEvent::Text { id, kind: TextKind::Url, text: url, file });
+                    name
+                }
+                Page::NotPage(file) => {
+                    let name = file.name.clone();
+                    match sniff_text(&file).await {
+                        Some((kind, text)) => (s.on_event)(ReceiverEvent::Text { id, kind, text, file }),
+                        None => (s.on_event)(ReceiverEvent::Saved { id, file }),
+                    }
+                    name
+                }
+            };
             (StatusCode::CREATED, Json(json!({ "saved": saved }))).into_response()
         }
         Err(e) => {

@@ -406,6 +406,8 @@ async fn shared_link_that_arrives_as_web_page_becomes_link() {
         .await
         .unwrap();
     assert_eq!(res.status(), 201);
+    let saved = res.json::<serde_json::Value>().await.unwrap()["saved"].as_str().unwrap().to_string();
+    assert!(saved.starts_with("Link "), "{saved}");
     match events.lock().unwrap().last().unwrap() {
         ReceiverEvent::Text { kind, text, file, .. } => {
             assert_eq!(*kind, TextKind::Url);
