@@ -25,7 +25,7 @@ On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A sec
 | | |
 |---|---|
 | **Windows 10/11** | Run `Transfer_x.y.z_x64-setup.exe`. Windows SmartScreen may warn the first time because the app isn't code-signed: choose *More info › Run anyway*. The installer adds the firewall rule Transfer needs. |
-| **macOS 12+** | Build it on the Mac (see below), drag **Transfer** to Applications, then *right-click › Open* the first time. |
+| **macOS 11+** (Intel or Apple chip) | Download `Transfer_x.y.z_universal.dmg` from [Releases](https://github.com/Jayesh137/Transfer/releases) and drag **Transfer** to Applications. The app isn't notarized by Apple, so macOS will refuse to open it at first ("Apple cannot check it for malicious software"). Run this once in Terminal, then open it normally: `xattr -cr /Applications/Transfer.app` |
 | **iPhone** | Build the Transfer Shortcut by following **[docs/shortcut-setup.md](docs/shortcut-setup.md)**, which takes about 10 minutes. Then pair by scanning the QR code in the laptop app. |
 
 ## How it works
