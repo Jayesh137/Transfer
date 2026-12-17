@@ -1,0 +1,4 @@
+# The dev laptop has 8 GB RAM; 8 parallel rustc jobs run it out of memory
+# on big crates (webview2-com-sys, windows). Three is a safe middle ground.
+[build]
+jobs = 3

@@ -29,12 +29,17 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$DESKTOP/From iPhone/**"]
+      }
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg"],
+    "resources": { "icons/128x128.png": "drag-icon.png" },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
