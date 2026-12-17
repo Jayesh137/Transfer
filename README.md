@@ -31,6 +31,8 @@ On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A sec
 | **macOS 11+** (Intel or Apple chip) | Download `Transfer_x.y.z_universal.dmg` from [Releases](https://github.com/Jayesh137/Transfer/releases) and drag **Transfer** to Applications. The app isn't notarized by Apple, so macOS will refuse to open it at first ("Apple cannot check it for malicious software"). Run this once in Terminal, then open it normally: `xattr -cr /Applications/Transfer.app` |
 | **iPhone** | Build the Transfer Shortcut by following **[docs/shortcut-setup.md](docs/shortcut-setup.md)**, which takes about 10 minutes. Then pair by scanning the QR code in the laptop app. |
 
+After the first install, Transfer updates itself: when a new version is out, click **Restart to update** in the app. On Windows the installer may briefly show its progress.
+
 ## How it works
 
 ```
