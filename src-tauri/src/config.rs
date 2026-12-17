@@ -43,9 +43,17 @@ pub fn load_or_create(dir: &Path, hostname: &str) -> std::io::Result<Config> {
         token: crate::auth::generate_token(),
         port: DEFAULT_PORT,
     };
-    let json = serde_json::to_string_pretty(&cfg).map_err(std::io::Error::other)?;
-    std::fs::write(&path, json)?;
+    save(dir, &cfg)?;
     Ok(cfg)
+}
+
+/// Writes `<dir>/config.json` (via a temp file, so a crash can't leave it half-written).
+pub fn save(dir: &Path, cfg: &Config) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let json = serde_json::to_string_pretty(cfg).map_err(std::io::Error::other)?;
+    let tmp = dir.join(format!("{FILE_NAME}.tmp"));
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, dir.join(FILE_NAME))
 }
 
 #[cfg(test)]
@@ -72,6 +80,15 @@ mod tests {
 
         let second = load_or_create(dir.path(), "SomethingElse").unwrap();
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn save_then_load_keeps_new_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = load_or_create(dir.path(), "MacBook Air").unwrap();
+        cfg.token = "f".repeat(64);
+        save(dir.path(), &cfg).unwrap();
+        assert_eq!(load_or_create(dir.path(), "x").unwrap().token, "f".repeat(64));
     }
 
     #[test]

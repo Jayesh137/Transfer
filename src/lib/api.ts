@@ -40,6 +40,8 @@ export const api = {
   getToken: () => invoke<string>("get_token"),
   pairQr: () => invoke<string | null>("pair_qr"),
   setPairing: (open: boolean) => invoke<void>("set_pairing", { open }),
+  /** Resolves to the other laptop's name; rejects with a plain-English message. */
+  linkLaptops: () => invoke<string>("link_laptops"),
   listItems: (before: number | null, filter: Filter, limit = 100) =>
     invoke<Item[]>("list_items", { before, filter, limit }),
   search: (q: string) => invoke<Item[]>("search", { q }),

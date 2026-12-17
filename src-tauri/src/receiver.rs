@@ -109,6 +109,16 @@ fn html_escape(s: &str) -> String {
 
 const PAIR_PAGE: &str = include_str!("pair_page.html");
 
+/// Lets another laptop adopt this pairing code ("Link laptops"), so one iPhone Shortcut
+/// works with both. Same rule as the setup page: only while the pairing sheet is open.
+async fn pair_json(State(s): State<Arc<Shared>>) -> Response {
+    if s.cfg.pairing.load(Ordering::SeqCst) {
+        Json(json!({ "app": "transfer", "name": s.cfg.name, "token": s.cfg.token })).into_response()
+    } else {
+        error(StatusCode::FORBIDDEN, "Open the QR code sheet on that laptop first.")
+    }
+}
+
 /// The page the iPhone camera opens from the pairing QR code.
 async fn pair_page(State(s): State<Arc<Shared>>, req: Request) -> Response {
     let body = if s.cfg.pairing.load(Ordering::SeqCst) {
@@ -257,7 +267,9 @@ pub async fn start(cfg: ReceiverConfig, on_event: OnEvent) -> std::io::Result<Re
         .route("/upload", post(upload))
         .route("/text", post(text))
         .route_layer(middleware::from_fn_with_state(shared.clone(), require_token))
-        .route("/pair", get(pair_page)) // added after the token layer: no code needed to view it
+        // Added after the token layer: no code needed, but only answer while pairing is open.
+        .route("/pair", get(pair_page))
+        .route("/pair.json", get(pair_json))
 
         .layer(DefaultBodyLimit::disable())
         .with_state(shared);

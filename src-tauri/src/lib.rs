@@ -3,6 +3,7 @@ pub mod config;
 pub mod diagnostics;
 pub mod discovery;
 pub mod history;
+pub mod link;
 pub mod net;
 pub mod notify;
 pub mod qr;
@@ -42,6 +43,9 @@ pub struct Status {
 
 struct AppState {
     config: Config,
+    config_dir: PathBuf,
+    /// Changes when this laptop links with another ("Link laptops").
+    token: Mutex<String>,
     dir: PathBuf,
     history: Arc<History>,
     receiver: tokio::sync::Mutex<Option<ReceiverHandle>>,
@@ -150,16 +154,12 @@ async fn start_inner(app: &AppHandle) -> Status {
         *state.ip.lock().unwrap() = net::lan_ipv4();
         let cfg = ReceiverConfig {
             name: state.config.name.clone(),
-            token: state.config.token.clone(),
+            token: state.token.lock().unwrap().clone(),
             port: state.config.port,
             dir: state.dir.clone(),
             version: app.package_info().version.to_string(),
             pairing: state.pairing.clone(),
-            named_url: format!(
-                "http://{}.local:{}",
-                discovery::host_label(&state.config.slug),
-                state.config.port
-            ),
+            named_url: discovery::shared_url(state.config.port),
         };
         let handle = app.clone();
         match receiver::start(cfg, Arc::new(move |e| handle_event(&handle, e))).await {
@@ -221,7 +221,35 @@ async fn stop_receiving(app: AppHandle) -> Status {
 
 #[tauri::command]
 fn get_token(state: State<AppState>) -> String {
-    state.config.token.clone()
+    state.token.lock().unwrap().clone()
+}
+
+/// Adopts the pairing code of another open Transfer laptop whose pairing sheet is open,
+/// so the iPhone's one Shortcut works with both. Returns that laptop's name.
+#[tauri::command]
+async fn link_laptops(app: AppHandle) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let own_ip = *state.ip.lock().unwrap();
+    let peers = tauri::async_runtime::spawn_blocking(move || {
+        discovery::find_peers(own_ip, Duration::from_secs(4))
+    })
+    .await
+    .unwrap_or_default();
+    for (ip, port) in peers {
+        let Some(peer) = link::fetch_peer_code(ip, port).await else { continue };
+        if peer.token != *state.token.lock().unwrap() {
+            let mut cfg = state.config.clone();
+            cfg.token = peer.token.clone();
+            config::save(&state.config_dir, &cfg).map_err(|e| format!("Couldn't save: {e}"))?;
+            *state.token.lock().unwrap() = peer.token;
+            stop_inner(&app).await;
+            start_inner(&app).await;
+        }
+        return Ok(peer.name);
+    }
+    Err("Couldn't find your other laptop. On it, open Transfer and click the QR code button, \
+         then try again here. Both laptops need to be on the same Wi-Fi."
+        .into())
 }
 
 #[tauri::command]
@@ -364,6 +392,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     );
 
     app.manage(AppState {
+        token: Mutex::new(config.token.clone()),
+        config_dir: config_dir.clone(),
         config,
         dir,
         history,
@@ -413,6 +443,7 @@ pub fn run() {
             get_token,
             pair_qr,
             set_pairing,
+            link_laptops,
             list_items,
             search,
             open_path,

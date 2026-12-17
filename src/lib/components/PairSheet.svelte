@@ -22,6 +22,22 @@
     return () => void api.setPairing(false);
   });
 
+  let linking = $state(false);
+  let linkResult = $state<{ ok: boolean; text: string } | null>(null);
+  async function linkOther() {
+    linking = true;
+    linkResult = null;
+    try {
+      const name = await api.linkLaptops();
+      linkResult = { ok: true, text: `Linked with ${name}. Your iPhone's Transfer shortcut now sends to whichever laptop is open.` };
+      showCode = false;
+    } catch (e) {
+      linkResult = { ok: false, text: String(e) };
+    } finally {
+      linking = false;
+    }
+  }
+
   async function reveal() {
     token = await api.getToken();
     showCode = true;
@@ -68,6 +84,19 @@
     {/if}
   </div>
   <p class="note">The code lets your iPhone send to this laptop. Keep it to yourself.</p>
+
+  <div class="link">
+    <div class="link-text">
+      <strong>Already set up on another laptop?</strong>
+      <span>Open this sheet there too, then link. One Shortcut will send to whichever laptop is open.</span>
+    </div>
+    <button class="pill-btn" onclick={linkOther} disabled={linking}>
+      <Icon name="link" size={13} />{linking ? "Looking…" : "Link"}
+    </button>
+  </div>
+  {#if linkResult}
+    <p class="link-result" class:ok={linkResult.ok} role="status">{linkResult.text}</p>
+  {/if}
 </div>
 
 <style>
@@ -180,5 +209,33 @@
     margin: 8px 0 0;
     font-size: var(--text-xs);
     color: var(--text-3);
+  }
+  .link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .link-text {
+    flex: 1;
+    display: grid;
+    gap: 2px;
+    font-size: var(--text-xs);
+    color: var(--text-2);
+  }
+  .link-text strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .link-result {
+    margin: 8px 0 0;
+    font-size: var(--text-xs);
+    color: var(--warn);
+  }
+  .link-result.ok {
+    color: var(--live);
   }
 </style>

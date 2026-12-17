@@ -289,6 +289,22 @@ async fn pair_page_hides_code_unless_pairing_is_open() {
 }
 
 #[tokio::test]
+async fn pair_json_shares_code_only_while_pairing_is_open() {
+    let d = tempfile::tempdir().unwrap();
+    let (_h, _e, base) = start_in(d.path()).await;
+    let r = client().get(format!("{base}/pair.json")).send().await.unwrap();
+    assert_eq!(r.status(), 403);
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert!(v["error"].as_str().unwrap().contains("QR"));
+
+    PAIRING.with(|p| p.store(true, Ordering::SeqCst));
+    let v: serde_json::Value = client().get(format!("{base}/pair.json")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(v["app"], "transfer");
+    assert_eq!(v["name"], "ThinkPad");
+    assert_eq!(v["token"], TOKEN);
+}
+
+#[tokio::test]
 async fn raw_utf8_filename_header_is_kept() {
     let d = tempfile::tempdir().unwrap();
     let (_h, _e, base) = start_in(d.path()).await;
