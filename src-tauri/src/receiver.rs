@@ -56,6 +56,8 @@ pub enum ReceiverEvent {
     Saved { id: String, file: SavedFile },
     Failed { id: String, name: String, reason: String },
     Text { id: String, kind: TextKind, text: String, file: SavedFile },
+    /// The iPhone opened a "Send to iPhone" link (share id).
+    ShareOpened { id: String },
 }
 
 pub type OnEvent = Arc<dyn Fn(ReceiverEvent) + Send + Sync>;
@@ -124,7 +126,10 @@ async fn pair_json(State(s): State<Arc<Shared>>) -> Response {
 /// The page the "Send to iPhone" QR code opens.
 async fn share_page(State(s): State<Arc<Shared>>, UrlPath(id): UrlPath<String>) -> Response {
     match s.cfg.outbox.files(&id) {
-        Some(files) => Html(crate::outbox::page(&s.cfg.name, &id, &files)).into_response(),
+        Some(files) => {
+            (s.on_event)(ReceiverEvent::ShareOpened { id: id.clone() });
+            Html(crate::outbox::page(&s.cfg.name, &id, &files)).into_response()
+        }
         None => (StatusCode::NOT_FOUND, Html(crate::outbox::EXPIRED_PAGE)).into_response(),
     }
 }

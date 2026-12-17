@@ -4,6 +4,7 @@
   import { buildTimeline } from "../format";
   import { arrive, leave, reducedMotion } from "../motion";
   import Bubble from "./Bubble.svelte";
+  import SentBubble from "./SentBubble.svelte";
   import PhotoStack from "./PhotoStack.svelte";
   import IncomingBubble from "./IncomingBubble.svelte";
 
@@ -53,13 +54,17 @@
 </script>
 
 <div class="scroller" bind:this={scroller} onscroll={onScroll}>
-  <ol class="timeline" aria-label="Received items">
+  <ol class="timeline" aria-label="History">
     {#each rows as row (row.key)}
       {#if row.type === "day"}
         <li class="day" aria-hidden={false}><span>{row.label}</span></li>
       {:else if row.type === "stack"}
         <li class="row" in:arrive out:leave>
           <PhotoStack items={row.items} fresh={row.items.some((i) => app.fresh.has(i.id))} />
+        </li>
+      {:else if row.item.kind === "sent"}
+        <li class="row out" in:arrive out:leave>
+          <SentBubble item={row.item} />
         </li>
       {:else}
         <li class="row" class:wide={row.item.kind === "url" || row.item.kind === "text"} in:arrive out:leave>
@@ -98,6 +103,12 @@
     max-width: 88%;
     margin-left: auto;
     min-width: 0;
+  }
+  /* Sent from this laptop: the other side of the conversation. */
+  .row.out {
+    justify-content: flex-start;
+    margin-left: 0;
+    margin-right: auto;
   }
   .row.wide {
     width: 88%;

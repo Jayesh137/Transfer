@@ -42,6 +42,10 @@ class AppStore {
         this.incoming = this.incoming.filter((i) => i.id !== id);
       }),
       api.onItemsRemoved((ids) => this.removeItems(ids)),
+      api.onShareOpened((batch) => {
+        this.items = this.items.map((i) => (i.kind === "sent" && i.batchId === batch ? { ...i, text: "opened" } : i));
+        this.announcement = "Opened on your iPhone";
+      }),
     ]);
     this.status = await api.getStatus();
     await this.reload();
@@ -62,7 +66,19 @@ class AppStore {
       this.items = [item, ...this.items.filter((i) => i.id !== item.id)];
     }
     this.announcement =
-      item.kind === "failed" ? `${item.name} didn't finish` : `Received ${item.name}`;
+      item.kind === "failed"
+        ? `${item.name} didn't finish`
+        : item.kind === "sent"
+          ? `Ready to send ${item.name} to iPhone`
+          : `Received ${item.name}`;
+  }
+
+  /** Empties this laptop's history (both directions); files stay on disk. */
+  async clearHistory() {
+    await api.clearHistory();
+    this.fresh.clear();
+    await this.reload();
+    this.announcement = "History cleared";
   }
 
   async reload() {

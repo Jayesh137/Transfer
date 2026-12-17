@@ -9,14 +9,18 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import PairSheet from "$lib/components/PairSheet.svelte";
   import SendSheet from "$lib/components/SendSheet.svelte";
+  import ClearSheet from "$lib/components/ClearSheet.svelte";
+  import UpdateBar from "$lib/components/UpdateBar.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { isDraggingOut } from "$lib/drag";
 
   let searchOpen = $state(false);
   let pairOpen = $state(false);
   // Send to iPhone: null = closed; [] = opened from the button; paths = files dropped.
   let sendPaths = $state<string[] | null>(null);
   let dropping = $state(false);
+  let clearOpen = $state(false);
 
   onMount(() => {
     let cleanup: (() => void) | undefined;
@@ -26,6 +30,7 @@
     getCurrentWebview()
       .onDragDropEvent((e) => {
         const p = e.payload;
+        if (isDraggingOut()) return; // a photo dragged out of the timeline, not files coming in
         if (p.type === "enter" || p.type === "over") dropping = true;
         else if (p.type === "leave") dropping = false;
         else if (p.type === "drop") {
@@ -78,6 +83,7 @@
     onToggleReceiving={() => app.toggleReceiving()}
     onToggleSearch={toggleSearch}
     onPair={() => (pairOpen = true)}
+    onClear={() => (clearOpen = true)}
   />
 
   <ProblemBanner
@@ -94,6 +100,8 @@
   {:else}
     <Timeline />
   {/if}
+
+  <UpdateBar />
 
   <footer>
     <div class="left">
@@ -117,6 +125,7 @@
   {#if sendPaths !== null}
     {#key sendPaths}<SendSheet paths={sendPaths} onClose={() => (sendPaths = null)} />{/key}
   {/if}
+  {#if clearOpen}<ClearSheet onClose={() => (clearOpen = false)} />{/if}
   {#if dropping}
     <div class="dropzone" aria-hidden="true">
       <Icon name="send" size={30} stroke={1.5} />

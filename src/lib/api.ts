@@ -15,7 +15,8 @@ export type Status = {
 
 export type Item = {
   id: string;
-  kind: "file" | "text" | "url" | "failed";
+  /** "sent" = sent from this laptop to the iPhone; the rest arrived from it. */
+  kind: "file" | "text" | "url" | "failed" | "sent";
   name: string;
   path: string | null;
   size: number;
@@ -41,6 +42,7 @@ export const api = {
   getToken: () => invoke<string>("get_token"),
   pairQr: () => invoke<string | null>("pair_qr"),
   setPairing: (open: boolean) => invoke<void>("set_pairing", { open }),
+  clearHistory: () => invoke<void>("clear_history"),
   shareToPhone: (paths: string[]) => invoke<PhoneShare>("share_to_phone", { paths }),
   pickFiles: async (): Promise<string[]> => {
     const picked = await openDialog({ multiple: true, directory: false, title: "Send to iPhone" });
@@ -65,6 +67,8 @@ export const api = {
     listen<UploadStarted>("upload-started", (e) => cb(e.payload)),
   onUploadProgress: (cb: (u: UploadProgress) => void): Promise<UnlistenFn> =>
     listen<UploadProgress>("upload-progress", (e) => cb(e.payload)),
+  onShareOpened: (cb: (batchId: string) => void): Promise<UnlistenFn> =>
+    listen<string>("share-opened", (e) => cb(e.payload)),
   onItemsRemoved: (cb: (ids: string[]) => void): Promise<UnlistenFn> =>
     listen<string[]>("items-removed", (e) => cb(e.payload)),
   onUploadFailed: (cb: (id: string) => void): Promise<UnlistenFn> =>

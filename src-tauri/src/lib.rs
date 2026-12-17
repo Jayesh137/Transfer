@@ -129,6 +129,11 @@ fn handle_event(app: &AppHandle, event: ReceiverEvent) {
             let _ = app.emit("item-added", &item);
             state.batcher.push(file);
         }
+        ReceiverEvent::ShareOpened { id } => {
+            if state.history.mark_opened(&id).unwrap_or(0) > 0 {
+                let _ = app.emit("share-opened", &id);
+            }
+        }
         ReceiverEvent::Failed { id, name, reason } => {
             let item = Item {
                 id: id.clone(),
@@ -288,7 +293,7 @@ struct PhoneShare {
 /// "Send to iPhone": offers the dropped files at a secret link for 15 minutes and
 /// returns its QR code. Replaces any earlier share.
 #[tauri::command]
-async fn share_to_phone(state: State<'_, AppState>, paths: Vec<String>) -> Result<PhoneShare, String> {
+async fn share_to_phone(app: AppHandle, state: State<'_, AppState>, paths: Vec<String>) -> Result<PhoneShare, String> {
     if state.receiver.lock().await.is_none() {
         return Err("Transfer is stopped. Click Stopped at the top to turn it on, then try again.".into());
     }
@@ -300,18 +305,61 @@ async fn share_to_phone(state: State<'_, AppState>, paths: Vec<String>) -> Resul
         .outbox
         .offer(&paths, outbox::SHARE_TTL)
         .ok_or("Couldn't find those files on this laptop. Choose files (not folders) and try again.")?;
+    // Show what was sent in the timeline ("Sent to iPhone").
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    for f in &files {
+        let item = Item {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: "sent".into(),
+            name: f.name.clone(),
+            path: Some(f.path.to_string_lossy().into_owned()),
+            size: f.size,
+            mime: history::mime_for(&f.name).into(),
+            created_at: now,
+            batch_id: Some(id.clone()),
+            status: "ok".into(),
+            text: None,
+        };
+        if state.history.insert(&item).is_ok() {
+            allow_sent_previews(&app, std::slice::from_ref(&item));
+            let _ = app.emit("item-added", &item);
+        }
+    }
     let url = format!("{address}/s/{id}");
     Ok(PhoneShare { qr_svg: qr::qr_svg(&url), id, url, files })
 }
 
+/// "Clear history": empties this laptop's timeline (both directions) and ends any
+/// Send to iPhone link. Files on disk stay where they are.
 #[tauri::command]
-fn list_items(state: State<AppState>, before: Option<i64>, filter: Filter, limit: u32) -> Result<Vec<Item>, String> {
-    state.history.list(before, filter, limit.min(200)).map_err(|e| e.to_string())
+fn clear_history(state: State<AppState>) -> Result<(), String> {
+    state.outbox.clear();
+    state.history.clear().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn search(state: State<AppState>, q: String) -> Result<Vec<Item>, String> {
-    state.history.search(&q, 100).map_err(|e| e.to_string())
+fn list_items(app: AppHandle, state: State<AppState>, before: Option<i64>, filter: Filter, limit: u32) -> Result<Vec<Item>, String> {
+    let items = state.history.list(before, filter, limit.min(200)).map_err(|e| e.to_string())?;
+    allow_sent_previews(&app, &items);
+    Ok(items)
+}
+
+/// Sent items live outside From iPhone (the asset protocol's fixed scope); allow
+/// exactly those files so their thumbnails can show.
+fn allow_sent_previews(app: &AppHandle, items: &[Item]) {
+    for path in items.iter().filter(|i| i.kind == "sent").filter_map(|i| i.path.as_ref()) {
+        let _ = app.asset_protocol_scope().allow_file(path);
+    }
+}
+
+#[tauri::command]
+fn search(app: AppHandle, state: State<AppState>, q: String) -> Result<Vec<Item>, String> {
+    let items = state.history.search(&q, 100).map_err(|e| e.to_string())?;
+    allow_sent_previews(&app, &items);
+    Ok(items)
 }
 
 #[tauri::command]
@@ -503,6 +551,8 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -512,6 +562,7 @@ pub fn run() {
             pair_qr,
             set_pairing,
             share_to_phone,
+            clear_history,
             link_laptops,
             list_items,
             search,

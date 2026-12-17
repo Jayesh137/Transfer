@@ -89,7 +89,7 @@ export function buildTimeline(itemsNewestFirst: Item[], now: number): Row[] {
       rows.push({ type: "day", key: `day-${label}-${item.createdAt}`, label });
       lastDay = label;
     }
-    const isPhoto = kindOf(item) === "image" && item.status === "ok";
+    const isPhoto = item.kind === "file" && kindOf(item) === "image" && item.status === "ok";
     const prev = stack[stack.length - 1];
     if (isPhoto && prev && item.createdAt - prev.createdAt <= STACK_GAP_MS) {
       stack.push(item);

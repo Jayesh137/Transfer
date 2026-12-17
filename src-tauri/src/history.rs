@@ -162,12 +162,26 @@ impl History {
         Ok(changed)
     }
 
+    /// Marks the items sent in share `batch` as opened on the iPhone. Returns how many changed.
+    pub fn mark_opened(&self, batch: &str) -> rusqlite::Result<usize> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE items SET text = 'opened' WHERE kind = 'sent' AND batch_id = ?1 AND text IS NULL",
+            params![batch],
+        )
+    }
+
+    /// Empties the timeline ("Clear history"). Files on disk are not touched.
+    pub fn clear(&self) -> rusqlite::Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM items", []).map(|_| ())
+    }
+
     /// Deletes items whose file was deleted (or moved out of) the folder, so the
     /// timeline mirrors the folder. Failed uploads (no file) stay. Returns the removed ids.
     pub fn remove_missing(&self) -> rusqlite::Result<Vec<String>> {
         let conn = self.conn.lock().unwrap();
         let gone: Vec<String> = {
-            let mut stmt = conn.prepare("SELECT id, path FROM items WHERE path IS NOT NULL")?;
+            // Sent items point at the user's own files elsewhere; they stay until cleared.
+            let mut stmt = conn.prepare("SELECT id, path FROM items WHERE path IS NOT NULL AND kind != 'sent'")?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.filter_map(Result::ok)
                 .filter(|(_, p)| !Path::new(p).exists())
@@ -221,6 +235,33 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let h = History::open(&d.path().join("history.db")).unwrap();
         (d, h)
+    }
+
+    #[test]
+    fn sent_items_survive_missing_files_and_can_be_marked_opened() {
+        let (_d, h) = db();
+        let mut s = item("s", "sent", "IMG.png", 1);
+        s.path = Some("C:/nowhere/IMG.png".into());
+        s.batch_id = Some("share1".into());
+        h.insert(&s).unwrap();
+        assert!(h.remove_missing().unwrap().is_empty());
+        assert_eq!(h.mark_opened("share1").unwrap(), 1);
+        assert_eq!(h.mark_opened("share1").unwrap(), 0, "only once");
+        assert_eq!(h.list(None, Filter::All, 10).unwrap()[0].text.as_deref(), Some("opened"));
+    }
+
+    #[test]
+    fn clear_empties_history_but_keeps_files() {
+        let (d, h) = db();
+        let f = d.path().join("a.png");
+        std::fs::write(&f, b"x").unwrap();
+        let mut a = item("a", "file", "a.png", 1);
+        a.path = Some(f.to_string_lossy().into());
+        h.insert(&a).unwrap();
+        h.insert(&item("s", "sent", "b.pdf", 2)).unwrap();
+        h.clear().unwrap();
+        assert!(h.list(None, Filter::All, 10).unwrap().is_empty());
+        assert!(f.exists());
     }
 
     #[test]

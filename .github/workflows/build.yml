@@ -20,11 +20,16 @@ jobs:
           - os: macos-latest
             args: --target universal-apple-darwin --bundles app,dmg
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            out: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            out: |
+              src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           - os: windows-latest
             args: --bundles nsis
             rust-targets: ""
-            out: src-tauri/target/release/bundle/nsis/*-setup.exe
+            out: |
+              src-tauri/target/release/bundle/nsis/*-setup.exe
+              src-tauri/target/release/bundle/nsis/*-setup.exe.sig
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +56,10 @@ jobs:
 
       - name: Build
         run: npx tauri build ${{ matrix.args }}
+        env:
+          # Signs the update files so the app only installs updates made here.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -62,3 +71,32 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.out }}
+
+  # The file the app checks for updates:
+  # releases/latest/download/latest.json -> signed Mac and Windows update files.
+  updater-manifest:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$REPO" -p '*.sig' -D sigs
+          ver="${TAG#v}"
+          base="https://github.com/$REPO/releases/download/$TAG"
+          mac_sig=$(cat sigs/Transfer.app.tar.gz.sig)
+          win_sig=$(cat "sigs/Transfer_${ver}_x64-setup.exe.sig")
+          jq -n --arg v "$ver" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg mac_url "$base/Transfer.app.tar.gz" --arg mac_sig "$mac_sig" \
+            --arg win_url "$base/Transfer_${ver}_x64-setup.exe" --arg win_sig "$win_sig" \
+            '{version: $v, notes: "See the release page.", pub_date: $date, platforms: {
+               "darwin-x86_64":  {url: $mac_url, signature: $mac_sig},
+               "darwin-aarch64": {url: $mac_url, signature: $mac_sig},
+               "windows-x86_64": {url: $win_url, signature: $win_sig}}}' > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json -R "$REPO" --clobber

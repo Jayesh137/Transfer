@@ -10,6 +10,7 @@
     onToggleReceiving,
     onToggleSearch,
     onPair,
+    onClear,
   }: {
     name: string;
     receiving: boolean;
@@ -17,6 +18,7 @@
     onToggleReceiving: () => void;
     onToggleSearch: () => void;
     onPair: () => void;
+    onClear: () => void;
   } = $props();
 
   const win = () => getCurrentWindow();
@@ -40,6 +42,9 @@
     </button>
     <button class="icon-btn" onclick={onPair} aria-label="Pair your iPhone" title="Pair your iPhone">
       <Icon name="qr" />
+    </button>
+    <button class="icon-btn" onclick={onClear} aria-label="Clear history" title="Clear history">
+      <Icon name="trash" />
     </button>
     <span class="sep" aria-hidden="true"></span>
     <button class="icon-btn" onclick={() => win().minimize()} aria-label="Minimise" title="Minimise">

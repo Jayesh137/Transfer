@@ -8,7 +8,8 @@
 
 On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A second later the file is in the Transfer window and in **Documents › From iPhone**.
 
-- **Anything:** photos (original HEIC), videos, PDFs, documents, text and links.
+- **Anything:** photos (original HEIC, with previews on Windows too), videos, PDFs, documents, text and links. A shared link arrives as a link with Copy and Open, not as a downloaded web page.
+- **Back to the iPhone too:** drag files onto the window (or click **Send to iPhone**) and scan the code with the iPhone Camera. Safari opens a page to save them. No second Shortcut, and the link ends after 15 minutes.
 - **Fast and private:** files go straight from phone to laptop over your Wi-Fi and never touch the internet.
 - **Only on when you want it:** opening Transfer starts receiving and closing it stops. Nothing runs in the background.
 - **Works on any shared network:** the laptop announces itself as `<name>-transfer.local`, and a QR code re-pairs it if a network gets in the way.
@@ -18,7 +19,9 @@ On your iPhone, tap **Share**, then **Transfer**, then choose your laptop. A sec
   - Copy and Open buttons on links and text
   - drag files out into other apps
   - search
-- **Tells you what's wrong.** It spots firewall problems, "Public" networks and lost connections, and offers the fix.
+  - what you sent to the iPhone, and when it opened it
+  - **Clear history** (the bin icon) empties the list; your files stay put
+- **Updates itself:** when a new version is out, a bar offers *Restart to update*.- **Tells you what's wrong.** It spots firewall problems, "Public" networks and lost connections, and offers the fix.
 
 ## Install
 
@@ -39,6 +42,8 @@ iPhone Shortcut ──HTTP on your LAN──▶ Transfer (Tauri app)
 - **Phone side:** an Apple Shortcut, so there's no App Store app or developer account. It streams each item to the laptop with a secret pairing code in a header.
 - **Receiving:** the laptop app streams uploads to disk. Interrupted uploads are cleaned up and shown as "didn't finish".
 - **Security:** requests without the pairing code are rejected, and only devices on your local subnet are allowed through the firewall.
+- **Sending to the iPhone:** the laptop serves the chosen files at a secret, random link (`/s/<id>`) for 15 minutes; nothing else on the laptop is reachable without the pairing code.
+- **Updates:** the app checks GitHub Releases for a signed `latest.json` and only installs updates signed with this project's key.
 - **More detail:** [`PRD.md`](PRD.md) has the requirements, and [`architecture.md`](architecture.md) has the design.
 
 ## Build from source
@@ -51,6 +56,7 @@ npm run tauri dev                 # run locally
 npm test                          # UI tests (vitest)
 cargo test --manifest-path src-tauri/Cargo.toml   # Rust tests
 npm run tauri build               # installer (Windows) / .app + .dmg (macOS)
+                                  # needs TAURI_SIGNING_PRIVATE_KEY (update signing); CI has it
 ```
 
 `node scripts/fake-phone.mjs http://localhost:8765 <code> <files…>` sends files exactly the way the Shortcut does. Use it for testing without a phone. The pairing code is in the app's pairing sheet.

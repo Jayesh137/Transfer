@@ -12,6 +12,8 @@
     "opener:default",
     "notification:default",
     "drag:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "updater:default",
+    "process:allow-restart"
   ]
 }
